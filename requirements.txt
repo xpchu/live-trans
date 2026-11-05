@@ -1,0 +1,10 @@
+anthropic==2.6.0
+mlx-qwen3-asr==0.4.4
+numpy==2.5.4
+onnxruntime==1.31.1
+pyobjc-framework-Cocoa==13.0
+pyobjc-framework-CoreMedia==13.0
+pyobjc-framework-ScreenCaptureKit==13.0
+pytest==9.2.0
+silero-vad==6.2.3
+sounddevice==0.5.6
