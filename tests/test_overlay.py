@@ -1,4 +1,4 @@
-from livetrans.overlay import BOTTOM, LEFT, RIGHT, TOP, resized_frame
+from livetrans.window_model import BOTTOM, LEFT, RIGHT, TOP, resized_frame
 from livetrans.settings import DEFAULTS, load_settings, save_settings
 
 FRAME = (100, 100, 800, 200)

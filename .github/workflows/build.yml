@@ -1,0 +1,80 @@
+# Tests and packages the app on each platform. The installers appear under "Artifacts"
+# on the page of each run.
+name: Build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt -r requirements-build.txt
+      - run: python -m pytest tests -q
+      - run: choco install -y --no-progress innosetup ffmpeg
+      - run: packaging\build_windows.bat
+        shell: cmd
+
+      # Runs what was packaged: bundled llama-server, the 0.6B model, real recognition.
+      # No sound card or GPU here, and subtitles go nowhere, so exit codes are the check.
+      - name: Try the packaged app
+        timeout-minutes: 30
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Speech
+          $wav = "$env:RUNNER_TEMP\speech.wav"
+          $voice = New-Object System.Speech.Synthesis.SpeechSynthesizer
+          $voice.SetOutputToWaveFile($wav)
+          $voice.Speak("Good morning, everyone. Today we are testing live subtitles on Windows.")
+          $voice.Dispose()
+          $folder = "$env:APPDATA\live-trans"
+          New-Item -ItemType Directory -Force $folder | Out-Null
+          [IO.File]::WriteAllText("$folder\settings.json", '{"asr_size": "0.6b"}')
+          foreach ($extra in @('--no-overlay'), @()) {
+            $arguments = @('--no-translate', '--language', 'en', '--file', "`"$wav`"") + $extra
+            $run = Start-Process dist\LiveTrans\LiveTrans.exe -ArgumentList $arguments -Wait -PassThru
+            "Exit code with options [$extra]: $($run.ExitCode)"
+            if ($run.ExitCode -ne 0) { exit 1 }
+          }
+
+      - name: Show logs
+        if: always()
+        shell: pwsh
+        run: |
+          Get-Content "$env:APPDATA\live-trans\live-trans.log" -ErrorAction SilentlyContinue
+          Get-Content "$env:TEMP\live-trans-llama-server.log" -Tail 40 -ErrorAction SilentlyContinue
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LiveTrans-Windows
+          path: dist/LiveTrans-Setup.exe
+          if-no-files-found: error
+
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt -r requirements-build.txt
+      - run: python -m pytest tests -q
+      - run: sh packaging/build_mac.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LiveTrans-Mac
+          path: dist/LiveTrans.dmg
+          if-no-files-found: error

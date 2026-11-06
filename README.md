@@ -1,17 +1,64 @@
 # live-trans
 
-Mac 上的实时字幕翻译：Silero VAD 切分语句，Qwen3-ASR（MLX 量化版）流式识别，Claude 翻译，结果显示在置顶字幕窗口和终端里。需要 Apple Silicon。
+实时字幕翻译，支持 Mac 和 Windows：语音活动检测切分语句，Qwen3-ASR 量化版（0.6B 或 1.7B）流式识别，再由 Claude 或任何 OpenAI 兼容接口翻译，结果显示在置顶字幕窗口和终端里。
 
-## 安装
+| | Mac（Apple 芯片） | Windows |
+|---|---|---|
+| 语音识别 | MLX 5-bit，本地运行 | llama.cpp Q8，本地运行 |
+| 电脑声音 | ScreenCaptureKit | WASAPI loopback |
+| 字幕窗口 | 原生窗口 | Qt |
+
+## 安装包
+
+不想配 Python 环境的话，可以直接用打包好的程序。安装包里没有识别模型和 API Key：模型在首次使用时下载（见“识别模型”），Key 在设置窗口里填写。
+
+**Mac：** 打开 `LiveTrans.dmg`，把 LiveTrans 拖进“应用程序”。本程序没有 Apple 开发者签名，在其他 Mac 上第一次打开会被拦截，需要到“系统设置 > 隐私与安全性”里点“仍要打开”。第一次使用时还要允许麦克风和录屏与系统录音权限，这两项权限属于 LiveTrans。重新构建后可能要再允许一次。
+
+**Windows：** 运行 `LiveTrans-Setup.exe`。程序同样没有签名，SmartScreen 提示时选“更多信息 > 仍要运行”。
+
+### 自己构建
+
+先创建一个干净的环境并安装依赖，然后运行构建脚本。Windows 版只能在 Windows 上构建。
+
+```bash
+pip install -r requirements.txt -r requirements-build.txt
+sh packaging/build_mac.sh          # Mac：生成 dist/LiveTrans.app 和 dist/LiveTrans.dmg
+packaging\build_windows.bat        # Windows：生成 dist\LiveTrans\，装了 Inno Setup 6 时还会生成安装程序
+```
+
+Windows 的构建脚本会下载 llama.cpp 的 Vulkan 版一起打包。图标由 `packaging/make_icon.py` 生成。
+
+## 从源码运行
+
+### Mac
 
 ```bash
 conda create -y -n live-trans python=3.12
 conda activate live-trans
 pip install -r requirements.txt
-export ANTHROPIC_API_KEY=...   # 或：conda env config vars set ANTHROPIC_API_KEY=...
+conda env config vars set ANTHROPIC_API_KEY=...
+conda deactivate; conda activate live-trans
 ```
 
-首次运行会下载识别模型（约 1.8GB）。
+首次运行会下载识别模型（约 1.7GB）。
+
+### Windows
+
+需要 64 位 Windows 和 [Miniconda](https://docs.conda.io/projects/miniconda/)。在 **Anaconda Prompt** 里运行：
+
+```bat
+winget install llama.cpp
+conda create -y -n live-trans python=3.12
+conda activate live-trans
+pip install -r requirements.txt
+conda env config vars set ANTHROPIC_API_KEY=...
+conda deactivate
+conda activate live-trans
+```
+
+装完 llama.cpp 后要重新打开 Anaconda Prompt，这样才能找到 `llama-server`。之后在 Anaconda Prompt 里双击或运行项目里的 `livetrans.bat` 即可启动。
+
+首次运行会下载识别模型（约 2.5GB）。模型由程序自动启动的 `llama-server` 运行，日志在临时目录的 `live-trans-llama-server.log`，可以从中确认是否用上了显卡。如果字幕明显跟不上，多半是没有用上显卡，或者这台电脑跑这个模型太吃力。
 
 ## 运行
 
@@ -31,14 +78,15 @@ python -m livetrans --device "设备名或序号"  # 指定麦克风
 
 - **移动：** 拖动顶部带短横线的那一条。
 - **缩放：** 拖动四边或四角，右下角有弧形标记。高度最小为一行译文。
+- **设置窗口：** 右键菜单里的“设置…”；在 Mac 上点 Dock 图标也可以。声音、翻译、字幕的选项都在这里，API Key 和翻译服务也在这里填写。
 - **右键菜单：**
-  - 听什么：麦克风、电脑声音、麦克风设备、暂停/继续
+  - 听什么：麦克风、电脑声音、麦克风设备、识别模型、暂停/继续
   - 翻译：翻译开关、边说边翻译、源语言、目标语言、翻译模型
   - 字幕：显示原文、透明度、字号、颜色、清空、复制全部字幕、恢复默认位置和大小
 
 翻译时会把已定稿的字幕作为上下文发给 Claude，累加到 50 句后删掉最旧的 80%，这样可以命中提示词缓存。切换目标语言时会清空这段上下文。
 
-菜单里的选择会自动保存到 `~/Library/Application Support/live-trans/settings.json`，删掉这个文件就恢复默认。命令行参数优先于保存的设置，但不会被保存。
+菜单和设置窗口里的选择会自动保存到 `settings.json`，删掉这个文件就恢复默认。在设置窗口里填写的 API Key 单独明文保存在同一文件夹的 `credentials.json`，并且优先于环境变量；Mac 上这个文件只有当前用户可读。打包后的程序还会把错误信息写到 `live-trans.log`，字幕内容不会写入。这个文件夹在 Mac 上位于 `~/Library/Application Support/live-trans/`，在 Windows 上位于 `%APPDATA%\live-trans\`。命令行参数优先于保存的设置，但不会被保存。
 
 按 Ctrl+C 退出。首次使用麦克风时，需要在“系统设置 > 隐私与安全性 > 麦克风”里允许当前终端。
 
@@ -51,15 +99,39 @@ python -m livetrans --source system    # 只听电脑声音
 python -m livetrans --source both      # 两者都听，会混成一路识别
 ```
 
-电脑声音通过 ScreenCaptureKit 直接采集，不需要虚拟音频设备，也不影响声音输出。第一次使用时要在“系统设置 > 隐私与安全性 > 录屏与系统录音”里允许当前终端，采集期间菜单栏会显示录制图标。
+电脑声音不需要虚拟音频设备，也不影响声音输出。在 Mac 上第一次使用时要在“系统设置 > 隐私与安全性 > 录屏与系统录音”里允许当前终端，采集期间菜单栏会显示录制图标。
 
 两者都听时，如果外放的声音被麦克风收进去，同一段话会被识别两遍，这时建议戴耳机。
+
+### 识别模型
+
+可以在设置窗口或右键菜单里随时切换，默认 1.7B。
+
+| 模型 | Mac 下载 | Windows 下载 | 特点 |
+|---|---|---|---|
+| 0.6B | 约 0.8GB | 约 1GB | 速度约为 1.7B 的两倍，内存占用更少 |
+| 1.7B | 约 1.7GB | 约 2.5GB | 更准，电脑够快时推荐 |
+
+### 翻译服务
+
+默认用 Claude。也可以换成任何 OpenAI 兼容接口，比如 OpenAI、DeepSeek、Ollama。在设置窗口的“翻译”页里选择服务、填写地址、模型名和 Key，保存后立即生效。也可以用命令行：
+
+```bash
+export OPENAI_API_KEY=...       # 本地服务一般不需要
+python -m livetrans --provider openai --openai-model 模型名 --openai-base-url https://服务地址/v1
+```
+
+命令行选项只对这一次运行有效。用 OpenAI 兼容接口时，菜单里的“翻译模型”不可用。提示词缓存的效果取决于所用的服务。
 
 ## 常用选项
 
 | 选项 | 默认值 | 说明 |
 |---|---|---|
-| `--asr-model` | `mlx-community/Qwen3-ASR-1.7B-5bit` | 识别模型，也可用 `moona3k/mlx-qwen3-asr-1.7b-8bit` |
+| `--asr-backend` | Apple 芯片用 `mlx`，其他用 `llama` | 语音识别方式 |
+| `--asr-model` | 菜单里选的模型 | 指定其他识别模型，此时菜单里的“识别模型”不可用 |
+| `--llama-server` | 从 PATH 查找 | `llama-server` 的路径 |
+| `--ui` | Mac 用 `mac`，其他用 `qt` | 字幕窗口实现 |
+| `--provider` | `claude` | 翻译服务，`openai` 表示 OpenAI 兼容接口 |
 | `--chunk-seconds` | `1.0` | 识别间隔，越小字幕越快，GPU 占用越高 |
 | `--claude-model` | `claude-haiku-5-5` | 翻译模型，也可以在菜单里换 |
 | `--glossary` | | 术语表文本文件，每行一条，如 `mantel board = 壁炉台` |

@@ -21,12 +21,14 @@ def test_long_text_without_punctuation_is_cut():
     assert Segmenter(max_bytes=10).add("一二三四五") == ["一二三四五"]
 
 
-def test_flush_if_idle():
-    now = [0.0]
-    s = Segmenter(idle_seconds=2.0, clock=lambda: now[0])
-    s.add("partial")
-    now[0] = 1.0
-    assert s.flush_if_idle() == []
-    now[0] = 2.5
-    assert s.flush_if_idle() == ["partial"]
+def test_punctuation_alone_is_not_a_segment():
+    s = Segmenter()
+    assert s.add(".") == []
+    assert s.add("，") == []
     assert s.flush() == []
+
+
+def test_sentence_continues_across_a_pause_in_new_text():
+    s = Segmenter()
+    assert s.add("The main challenge is latency") == []
+    assert s.add(", because it matters.") == ["The main challenge is latency, because it matters."]

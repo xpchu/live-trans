@@ -10,7 +10,8 @@ import time
 import objc
 from AppKit import (
     NSApplication,
-    NSApplicationActivationPolicyAccessory,
+    NSAlert,
+    NSApplicationActivationPolicyRegular,
     NSBackingStoreBuffered,
     NSBezierPath,
     NSBox,
@@ -46,6 +47,7 @@ from AppKit import (
     NSShadow,
     NSShadowAttributeName,
     NSStatusWindowLevel,
+    NSTerminateCancel,
     NSTextAlignmentCenter,
     NSTextView,
     NSTrackingActiveAlways,
@@ -65,6 +67,7 @@ from AppKit import (
     NSWindowCollectionBehaviorStationary,
     NSWindowStyleMaskBorderless,
     NSWindowStyleMaskNonactivatingPanel,
+    NSWorkspace,
 )
 from Foundation import (
     NSAttributedString,
@@ -74,32 +77,38 @@ from Foundation import (
     NSMutableAttributedString,
     NSObject,
     NSTimer,
+    NSURL,
 )
 
-from .audio import input_devices
-from .settings import OPTIONS, SETTINGS_PATH, load_settings, save_settings
+from .settings import SETTINGS_PATH
+from .settings_mac import SettingsWindow, install_app_menu
+from .window_model import (
+    BOTTOM,
+    BOTTOM_MARGIN,
+    CORNER_RADIUS,
+    CORNER_SIZE,
+    DEFAULT_HEIGHT,
+    EDGE_THICKNESS,
+    ENTRY_SPACING_RATIO,
+    FOLLOW_TOLERANCE,
+    GRIP_INSET,
+    GRIP_WIDTH,
+    HANDLE_HEIGHT,
+    LEFT,
+    MIN_WIDTH,
+    PADDING,
+    RIGHT,
+    SOURCE_SIZE_RATIO,
+    TEXT_COLORS,
+    TOP,
+    Header,
+    Separator,
+    Status,
+    SubtitleController,
+    Submenu,
+    resized_frame,
+)
 
-DEFAULT_HEIGHT = 230
-HANDLE_HEIGHT = 18  # the strip above the text is where the window can be dragged
-BOTTOM_MARGIN = 8
-PADDING = 16
-CORNER_RADIUS = 14
-MIN_WIDTH = 320
-EDGE_THICKNESS = 6
-CORNER_SIZE = 24
-GRIP_INSET = 4
-GRIP_WIDTH = 3
-ENTRY_SPACING_RATIO = 0.5  # gap between subtitles, relative to the font size
-SOURCE_SIZE_RATIO = 0.55
-FOLLOW_TOLERANCE = 24  # within this distance of the end still counts as following
-
-TEXT_COLORS = {
-    "white": (1.0, 1.0, 1.0),
-    "yellow": (1.0, 0.86, 0.3),
-    "cyan": (0.45, 0.9, 1.0),
-    "green": (0.55, 0.95, 0.55),
-}
-LEFT, RIGHT, BOTTOM, TOP = 1, 2, 4, 8
 RESIZE_CURSOR_POSITIONS = {
     LEFT: NSCursorFrameResizePositionLeft,
     RIGHT: NSCursorFrameResizePositionRight,
@@ -130,25 +139,6 @@ def allow_cursor_changes_in_background():
         skylight.SLSSetConnectionProperty(connection, connection, key, true)
     except (OSError, AttributeError, ValueError):
         pass
-
-
-def resized_frame(frame, dx, dy, edges, min_width, min_height):
-    """Frame (x, y, width, height) after dragging `edges` by (dx, dy), keeping the
-    opposite edges fixed. y points up, as in AppKit."""
-    x, y, width, height = frame
-    if edges & RIGHT:
-        width = max(min_width, width + dx)
-    elif edges & LEFT:
-        new_width = max(min_width, width - dx)
-        x += width - new_width
-        width = new_width
-    if edges & TOP:
-        height = max(min_height, height + dy)
-    elif edges & BOTTOM:
-        new_height = max(min_height, height - dy)
-        y += height - new_height
-        height = new_height
-    return x, y, width, height
 
 
 class Background(NSView):
@@ -246,18 +236,26 @@ class ResizeHandle(NSView):
         arc.stroke()
 
 
+class AppDelegate(NSObject):
+    def applicationShouldHandleReopen_hasVisibleWindows_(self, _app, _visible):
+        # Clicking the Dock icon, or opening the app again, shows the settings.
+        self.window.open_settings()
+        return True
+
+    def applicationShouldTerminate_(self, _app):
+        self.window.state.done.set()  # the timer below shuts down in the proper order
+        return NSTerminateCancel
+
+
 class MenuTarget(NSObject):
     @objc.typedSelector(b"v@:@")
     def choose_(self, item):
         self.actions[item.tag()]()
 
 
-class SubtitleWindow:
+class SubtitleWindow(SubtitleController):
     def __init__(self, state, settings_path=SETTINGS_PATH):
-        self.state = state
-        self.settings_path = settings_path
-        self.settings = load_settings(settings_path)
-        self.content = ([], "", "")
+        super().__init__(state, settings_path)
 
         frame = self._initial_frame()
         self.panel = NSPanel.alloc().initWithContentRect_styleMask_backing_defer_(
@@ -321,6 +319,7 @@ class SubtitleWindow:
         self.hovered_handle = None
         self.background.controller = self
         self.text.controller = self
+        self.settings_window = None
         self._apply_appearance()
         self.resize_from(self.frame_tuple(), 0, 0, 0)  # enforce the minimum for the saved font
 
@@ -366,122 +365,54 @@ class SubtitleWindow:
             handle.configure(self, edges)
             self.background.addSubview_(handle)
 
-    def status_text(self):
-        current = self.state.current
-        if current.get("paused"):
-            return "⏸ 已暂停"
-        if not self.state.can_choose_input:
-            return "● 正在播放音频文件"
-        sources = [
-            name
-            for name, on in (("麦克风", current.get("mic")), ("电脑声音", current.get("system_audio")))
-            if on
-        ]
-        return f"● 正在听：{' + '.join(sources)}" if sources else "○ 没有在听"
-
     def build_menu(self):
         """Built each time it opens, so devices and check marks are always current."""
         self.menu_target.actions = []
-        current = self.state.current
-        can_input = self.state.can_choose_input
-        translating = self.state.can_translate and current.get("translate")
-        menu = self._new_menu()
+        return self._render_menu(self.menu_model())
 
-        status = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(self.status_text(), None, "")
-        status.setEnabled_(False)
-        menu.addItem_(status)
-
-        menu.addItem_(NSMenuItem.sectionHeaderWithTitle_("听什么"))
-        self._add_toggle(menu, "麦克风", "mic", enabled=can_input)
-        self._add_toggle(menu, "电脑声音", "system_audio", enabled=can_input)
-        self._add_submenu(
-            menu, "麦克风设备", [("系统默认", None)] + [(name, name) for name in input_devices()],
-            current.get("device"), lambda value: self.choose_runtime("device", value),
-            enabled=can_input,
-        )
-        self._add_item(
-            menu, "继续识别" if current.get("paused") else "暂停识别",
-            lambda: self.state.send("paused", not current.get("paused")),
-        )
-
-        menu.addItem_(NSMenuItem.sectionHeaderWithTitle_("翻译"))
-        self._add_toggle(menu, "翻译字幕", "translate", enabled=self.state.can_translate)
-        self._add_toggle(menu, "边说边翻译", "live_translate", enabled=translating)
-        self._add_submenu(
-            menu, "源语言", OPTIONS["language"], current.get("language"),
-            lambda value: self.choose_runtime("language", value),
-        )
-        for title, key in (("翻译成", "target"), ("翻译模型", "claude_model")):
-            self._add_submenu(
-                menu, title, OPTIONS[key], current.get(key),
-                lambda value, key=key: self.choose_runtime(key, value),
-                enabled=translating,
-            )
-
-        menu.addItem_(NSMenuItem.sectionHeaderWithTitle_("字幕"))
-        self._add_item(menu, "显示原文", self.toggle_source, checked=self.settings["show_source"])
-        for title, key in (("背景透明度", "opacity"), ("字号", "font_size"), ("文字颜色", "color")):
-            self._add_submenu(
-                menu, title, OPTIONS[key], self.settings[key],
-                lambda value, key=key: self.choose_appearance(key, value),
-            )
-        self._add_item(menu, "清空字幕", self.state.clear_entries)
-        self._add_item(menu, "复制全部字幕", self.copy_transcript)
-        self._add_item(menu, "恢复默认位置和大小", self.reset_frame)
-        menu.addItem_(NSMenuItem.separatorItem())
-
-        self._add_item(menu, "退出", self.state.done.set)
-        return menu
-
-    def _add_toggle(self, menu, title, key, enabled=True):
-        on = bool(self.state.current.get(key))
-        self._add_item(
-            menu, title, lambda: self.choose_runtime(key, not on), checked=on, enabled=enabled
-        )
-
-    def _new_menu(self):
+    def _render_menu(self, items):
         menu = NSMenu.alloc().init()
         menu.setAutoenablesItems_(False)
+        for item in items:
+            if isinstance(item, Header):
+                menu.addItem_(NSMenuItem.sectionHeaderWithTitle_(item.title))
+            elif isinstance(item, Separator):
+                menu.addItem_(NSMenuItem.separatorItem())
+            elif isinstance(item, Status):
+                status = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(item.title, None, "")
+                status.setEnabled_(False)
+                menu.addItem_(status)
+            elif isinstance(item, Submenu):
+                parent = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(item.title, None, "")
+                parent.setSubmenu_(self._render_menu(item.actions))
+                parent.setEnabled_(item.enabled)
+                menu.addItem_(parent)
+            else:
+                entry = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(item.title, "choose:", "")
+                entry.setTarget_(self.menu_target)
+                entry.setTag_(len(self.menu_target.actions))
+                entry.setState_(NSControlStateValueOn if item.checked else NSControlStateValueOff)
+                entry.setEnabled_(item.enabled)
+                self.menu_target.actions.append(item.callback)
+                menu.addItem_(entry)
         return menu
 
-    def _add_item(self, menu, title, action, checked=False, enabled=True):
-        item = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(title, "choose:", "")
-        item.setTarget_(self.menu_target)
-        item.setTag_(len(self.menu_target.actions))
-        item.setState_(NSControlStateValueOn if checked else NSControlStateValueOff)
-        item.setEnabled_(enabled)
-        self.menu_target.actions.append(action)
-        menu.addItem_(item)
+    def open_settings(self, page=None):
+        if self.settings_window is None:
+            self.settings_window = SettingsWindow(self)
+        self.settings_window.show(page)
 
-    def _add_submenu(self, menu, title, options, selected, on_choose, enabled=True):
-        submenu = self._new_menu()
-        for label, value in options:
-            self._add_item(
-                submenu, label, lambda value=value: on_choose(value), checked=value == selected
-            )
-        parent = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(title, None, "")
-        parent.setSubmenu_(submenu)
-        parent.setEnabled_(enabled)
-        menu.addItem_(parent)
+    def open_url(self, url):
+        NSWorkspace.sharedWorkspace().openURL_(NSURL.URLWithString_(url))
 
-    def copy_transcript(self):
+    def copy_text(self, text):
         pasteboard = NSPasteboard.generalPasteboard()
         pasteboard.clearContents()
-        pasteboard.setString_forType_(self.state.transcript(), NSPasteboardTypeString)
+        pasteboard.setString_forType_(text, NSPasteboardTypeString)
 
-    def choose_runtime(self, key, value):
-        self.settings[key] = value
-        self.state.send(key, value)
-        self.save()
-
-    def choose_appearance(self, key, value):
-        self.settings[key] = value
+    def apply_appearance(self):
         self._apply_appearance()
         self.resize_from(self.frame_tuple(), 0, 0, 0)
-        self.save()
-
-    def toggle_source(self):
-        self.choose_appearance("show_source", not self.settings["show_source"])
 
     def reset_frame(self):
         self.resize_from(self._default_frame(), 0, 0, 0)
@@ -535,9 +466,6 @@ class SubtitleWindow:
         self.panel.invalidateShadow()
         self._fit_text(following)
 
-    def save(self):
-        save_settings({**self.settings, "frame": list(self.frame_tuple())}, self.settings_path)
-
     def is_following(self):
         """Whether the view is at the end, rather than scrolled back by the user."""
         visible = self.scroll.contentView().documentVisibleRect()
@@ -562,8 +490,7 @@ class SubtitleWindow:
                     NSAttributedString.alloc().initWithString_attributes_(piece, style)
                 )
 
-        # With translation off, the source is all there is to show.
-        show_source = self.settings["show_source"] or not self.state.current.get("translate")
+        show_source = self.showing_source()
         for entry in entries:
             if show_source:
                 add(entry["source"], self.source_style)
@@ -580,11 +507,15 @@ def run_overlay(state, shutdown_timeout, exit_now):
     """Run the window on the main thread until state.done is set or Ctrl+C, then let
     the worker stop (for up to `shutdown_timeout` seconds) and call `exit_now`."""
     app = NSApplication.sharedApplication()
-    app.setActivationPolicy_(NSApplicationActivationPolicyAccessory)  # no Dock icon
+    app.setActivationPolicy_(NSApplicationActivationPolicyRegular)  # stays in the Dock while running
     allow_cursor_changes_in_background()
 
     window = SubtitleWindow(state)
     window.panel.orderFrontRegardless()
+    delegate = AppDelegate.alloc().init()
+    delegate.window = window
+    app.setDelegate_(delegate)
+    delegate.menu_target = install_app_menu(app, window.open_settings)
     shown_version = [None]
     closed_at = [None]
 
@@ -595,12 +526,24 @@ def run_overlay(state, shutdown_timeout, exit_now):
                 window.save()
                 window.panel.orderOut_(None)
             if state.stopped.is_set() or time.monotonic() - closed_at[0] > shutdown_timeout:
+                if state.error:
+                    # With no terminal, this may be the only place the reason shows up.
+                    alert = NSAlert.alloc().init()
+                    alert.setMessageText_("字幕已停止")
+                    alert.setInformativeText_(state.error)
+                    app.activateIgnoringOtherApps_(True)
+                    alert.runModal()
                 exit_now()
             return
+        if state.wants_settings:
+            state.wants_settings = False
+            window.open_settings("翻译")
         entries, live_source, live_translation, version = state.snapshot()
         if version != shown_version[0]:
             shown_version[0] = version
             window.render(entries, live_source, live_translation)
+            if window.settings_window:
+                window.settings_window.sync()
 
     # The timer also gives Python regular chances to run the Ctrl+C handler.
     NSTimer.scheduledTimerWithTimeInterval_repeats_block_(0.1, True, refresh)

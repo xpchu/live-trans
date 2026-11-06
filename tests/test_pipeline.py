@@ -1,7 +1,9 @@
 from types import SimpleNamespace
 
+import numpy as np
+
 from livetrans.__main__ import Pipeline, State
-from livetrans.audio import AudioError, Mixer
+from livetrans.audio import BLOCK_SIZE, AudioError, Mixer
 from livetrans.segmenter import Segmenter
 
 
@@ -98,3 +100,53 @@ def test_status_notice_does_not_expire():
     p = pipeline(mic=False)
     assert "没有在听" in p.state.notice
     assert not p.state.expire_notice()
+
+
+class FakeBackend:
+    def __init__(self):
+        self.stopped = False
+
+    def shutdown(self):
+        self.stopped = True
+
+
+def model_pipeline(monkeypatch, make_backend):
+    monkeypatch.setattr("livetrans.asr.make_backend", make_backend)
+    p = pipeline()
+    p.args = SimpleNamespace(file=None, asr_backend="mlx", asr_model=None, llama_server=None)
+    p.state.current["asr_size"] = "1.7b"
+    p.backend = p.engine.backend = FakeBackend()
+    return p
+
+
+def test_switching_model_replaces_the_backend_and_drops_old_audio(monkeypatch):
+    new = FakeBackend()
+    loaded = []
+
+    def make_backend(_kind, name, _server, _on_started):
+        loaded.append(name)
+        return new
+
+    p = model_pipeline(monkeypatch, make_backend)
+    old = p.backend
+    p.mixer.put("mic", np.zeros(BLOCK_SIZE * 3, dtype=np.float32))
+    p._carry_out("asr_size", "0.6b")
+    assert loaded == ["mlx-community/Qwen3-ASR-0.6B-5bit"]
+    assert old.stopped and p.backend is new and p.engine.backend is new
+    assert p.state.current["asr_size"] == "0.6b"
+    assert p.engine.closes == 1
+    assert p.state.live_translation == ""
+    assert p.mixer.read(timeout=0) == []
+
+
+def test_model_that_fails_to_load_leaves_the_current_one_working(monkeypatch):
+    def make_backend(*_):
+        raise OSError("no network")
+
+    p = model_pipeline(monkeypatch, make_backend)
+    old = p.backend
+    p._carry_out("asr_size", "0.6b")
+    assert p.backend is old and not old.stopped
+    assert p.state.current["asr_size"] == "1.7b"
+    assert "no network" in p.state.notice
+    assert p.state.live_translation == ""
