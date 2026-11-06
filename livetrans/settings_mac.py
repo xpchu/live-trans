@@ -13,6 +13,8 @@ from AppKit import (
     NSControlSizeMini,
     NSControlStateValueOff,
     NSControlStateValueOn,
+    NSEvent,
+    NSEventMaskLeftMouseDown,
     NSFont,
     NSFontWeightMedium,
     NSFontWeightSemibold,
@@ -29,17 +31,20 @@ from AppKit import (
     NSSecureTextField,
     NSSegmentedControl,
     NSSegmentSwitchTrackingSelectOne,
+    NSSlider,
     NSSplitViewController,
     NSSplitViewItem,
     NSStackView,
     NSSwitch,
     NSTableCellView,
     NSTextAlignmentLeft,
+    NSTextAlignmentRight,
     NSTextFieldRoundedBezel,
     NSTableColumn,
     NSTableView,
     NSTableViewStyleSourceList,
     NSTextField,
+    NSTextView,
     NSToolbar,
     NSUserInterfaceLayoutOrientationVertical,
     NSView,
@@ -52,9 +57,10 @@ from AppKit import (
     NSWindowStyleMaskTitled,
     NSWindowToolbarStyleUnified,
 )
-from Foundation import NSEdgeInsetsMake, NSIndexSet, NSMakeRect, NSObject
+from Foundation import NSEdgeInsetsMake, NSIndexSet, NSMakeRect, NSObject, NSPointInRect
 
-from .window_model import Button, Choice, Field, Info, Toggle, page_layout
+from .i18n import tr
+from .window_model import Button, Choice, Field, Info, Slider, Toggle, page_layout
 
 WINDOW_SIZE = (760, 560)
 SIDEBAR_WIDTH = 200
@@ -63,6 +69,8 @@ ROW_HEIGHT = 44
 ROW_MARGIN = 14
 GROUP_RADIUS = 10
 FIELD_WIDTH = 300
+SLIDER_WIDTH = 180
+INFO_WIDTH = 340
 ICON_SIZE = 22
 
 
@@ -134,6 +142,9 @@ class WindowDelegate(NSObject):
     def windowWillClose_(self, notification):
         notification.object().makeFirstResponder_(None)  # commit a field still being edited
 
+    def windowDidResignKey_(self, notification):
+        notification.object().makeFirstResponder_(None)  # likewise, when going to another app
+
 
 def _pin(view, parent, margin=0):
     view.setTranslatesAutoresizingMaskIntoConstraints_(False)
@@ -173,6 +184,11 @@ class SettingsWindow:
         self.window.setToolbarStyle_(NSWindowToolbarStyleUnified)
         self.delegate = WindowDelegate.alloc().init()
         self.window.setDelegate_(self.delegate)
+        # Controls like switches and pop-ups do not take the focus from a text field, so
+        # clicking one would not finish the editing and what was typed would not be saved.
+        self.click_monitor = NSEvent.addLocalMonitorForEventsMatchingMask_handler_(
+            NSEventMaskLeftMouseDown, self._finish_editing_on_click
+        )
 
         self.source = SidebarSource.alloc().init()
         self.source.pages = controller.settings_pages()
@@ -190,6 +206,17 @@ class SettingsWindow:
         self.window.setContentMinSize_((WINDOW_SIZE[0] - 120, 420))
         self.window.setContentSize_(WINDOW_SIZE)
         self.window.center()
+
+    def _finish_editing_on_click(self, event):
+        responder = self.window.firstResponder()
+        if responder and responder.isKindOfClass_(NSTextView) and responder.isFieldEditor():
+            field = responder.delegate()
+            inside = event.window() == self.window and NSPointInRect(
+                field.convertPoint_fromView_(event.locationInWindow(), None), field.bounds()
+            )
+            if not inside:
+                self.window.makeFirstResponder_(None)
+        return event
 
     def _sidebar_controller(self):
         self.table = NSTableView.alloc().init()
@@ -233,11 +260,19 @@ class SettingsWindow:
         controller.setView_(self.scroll)
         return controller
 
-    def show(self, title=None):
+    def apply_language(self):
+        self.source.pages = self.controller.settings_pages()
+        self.table.reloadData()
+        self.table.selectRowIndexes_byExtendingSelection_(
+            NSIndexSet.indexSetWithIndex_(self.page_index), False
+        )
+        self.sync()
+
+    def show(self, page_index=None):
         self.controller.refresh_devices()
         pages = self.controller.settings_pages()
-        if title:
-            self.page_index = next(i for i, page in enumerate(pages) if page.title == title)
+        if page_index is not None:
+            self.page_index = page_index
         self.table.selectRowIndexes_byExtendingSelection_(
             NSIndexSet.indexSetWithIndex_(self.page_index), False
         )
@@ -354,7 +389,8 @@ class SettingsWindow:
         title.setContentCompressionResistancePriority_forOrientation_(750, 0)
         control.setContentCompressionResistancePriority_forOrientation_(250, 0)
         constraints = [
-            view.heightAnchor().constraintEqualToConstant_(ROW_HEIGHT),
+            view.heightAnchor().constraintGreaterThanOrEqualToConstant_(ROW_HEIGHT),
+            view.heightAnchor().constraintGreaterThanOrEqualToAnchor_constant_(control.heightAnchor(), 16),
             title.leadingAnchor().constraintEqualToAnchor_constant_(view.leadingAnchor(), ROW_MARGIN),
             title.centerYAnchor().constraintEqualToAnchor_(view.centerYAnchor()),
             control.trailingAnchor().constraintEqualToAnchor_constant_(view.trailingAnchor(), -ROW_MARGIN),
@@ -378,6 +414,8 @@ class SettingsWindow:
         return target
 
     def _make_control(self, row):
+        if isinstance(row, Slider):
+            return self._make_slider(row)
         if isinstance(row, Toggle):
             control = NSSwitch.alloc().init()
             control.setControlSize_(NSControlSizeMini)
@@ -415,16 +453,58 @@ class SettingsWindow:
             callback = row.callback
             target = self._target(lambda _sender: callback())
         else:
-            control = NSTextField.labelWithString_("")
+            # A result can be a long error message, worth being able to read and copy.
+            control = NSTextField.wrappingLabelWithString_("")
             control.setTextColor_(NSColor.secondaryLabelColor())
+            control.setAlignment_(NSTextAlignmentRight)
+            control.setSelectable_(True)
+            control.setPreferredMaxLayoutWidth_(INFO_WIDTH)
+            control.widthAnchor().constraintLessThanOrEqualToConstant_(INFO_WIDTH).setActive_(True)
             return control
         control.setTarget_(target)
         control.setAction_("fire:")
         return control
 
+    def _make_slider(self, row):
+        """The name of the current stop, then a slider that can only rest on a stop."""
+        values = [value for _, value in row.options]
+        labels = [label for label, _ in row.options]
+        on_change = row.on_change
+        slider = NSSlider.alloc().init()
+        slider.setMinValue_(0)
+        slider.setMaxValue_(len(values) - 1)
+        slider.setNumberOfTickMarks_(len(values))
+        slider.setAllowsTickMarkValuesOnly_(True)
+        label = NSTextField.labelWithString_("")
+        label.setTextColor_(NSColor.secondaryLabelColor())
+        label.setAlignment_(NSTextAlignmentRight)
+
+        def moved(sender):
+            index = sender.integerValue()
+            label.setStringValue_(labels[index])
+            on_change(values[index])
+
+        target = self._target(moved)
+        slider.setTarget_(target)
+        slider.setAction_("fire:")
+        holder = NSStackView.alloc().init()
+        holder.setSpacing_(10)
+        holder.addArrangedSubview_(label)
+        holder.addArrangedSubview_(slider)
+        slider.widthAnchor().constraintEqualToConstant_(SLIDER_WIDTH).setActive_(True)
+        return holder
+
     def _update(self, row, control):
         if isinstance(row, Info):
             control.setStringValue_(row.value)
+            return
+        if isinstance(row, Slider):
+            label, slider = control.arrangedSubviews()
+            index = [value for _, value in row.options].index(row.value)
+            slider.setEnabled_(row.enabled)
+            if slider.integerValue() != index:
+                slider.setIntegerValue_(index)
+            label.setStringValue_(row.options[index][0])
             return
         control.setEnabled_(row.enabled)
         if isinstance(row, Toggle):
@@ -445,12 +525,13 @@ def install_app_menu(app, open_settings):
     """The menu bar. Without an Edit menu, pasting an API key with Command-V would not work."""
 
     def submenu(title, items):
+        title = tr(title)
         menu = NSMenu.alloc().initWithTitle_(title)
         for label, action, key in items:
             if label is None:
                 menu.addItem_(NSMenuItem.separatorItem())
             else:
-                menu.addItemWithTitle_action_keyEquivalent_(label, action, key)
+                menu.addItemWithTitle_action_keyEquivalent_(tr(label), action, key)
         parent = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(title, None, "")
         parent.setSubmenu_(menu)
         return parent, menu

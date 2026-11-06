@@ -13,7 +13,9 @@ import numpy as np
 import sounddevice as sd
 
 from .audio import BLOCK_SIZE, SAMPLE_RATE, AudioError, Microphone, Mixer, make_system_audio
-from .settings import ASR_MODELS, SETTINGS_DIR, load_api_keys, load_settings
+from .i18n import set_language, tr
+from .key_store import load_api_keys
+from .settings import ASR_MODELS, EFFORT_LEVELS, SETTINGS_DIR, THINKING_OFF, load_settings
 
 SILENCE_WARNING_SECONDS = 5
 SHUTDOWN_TIMEOUT_SECONDS = 5
@@ -181,7 +183,7 @@ class Pipeline:
 
         name, download = ASR_MODELS[self.args.asr_backend][size]
         name = self.args.asr_model or name
-        message = f"正在加载语音识别模型 {size.upper()}（首次使用要下载约 {download}，请稍候）…"
+        message = tr("正在加载语音识别模型 {size}（首次使用要下载约 {download}，请稍候）…", size=size.upper(), download=download)
         self.state.set_live_translation(message)
         print(f"正在加载语音识别模型 {name}", file=sys.stderr, flush=True)
         backend = make_backend(
@@ -201,7 +203,7 @@ class Pipeline:
             traceback.print_exc()
             self.state.set_live_translation("")
             self.state.set_current("asr_size", previous)
-            self.state.set_notice(f"无法加载模型 {size.upper()}：{e}", seconds=ERROR_NOTICE_SECONDS)
+            self.state.set_notice(tr("无法加载模型 {size}：{error}", size=size.upper(), error=e), seconds=ERROR_NOTICE_SECONDS)
             return
         self.backend.shutdown()
         self.backend = backend
@@ -211,10 +213,74 @@ class Pipeline:
     def _make_provider(self):
         from .translation_providers import make_provider
 
-        return make_provider(self.state.current, self.args.effort, load_api_keys())
+        return make_provider(self.state.current, load_api_keys())
+
+    def _fetch_models(self, report=False):
+        """Ask the service for its models, without holding anything up while it answers.
+        With `report`, because someone asked, say how that went."""
+        if not self.translator:
+            return
+        from .translation_providers import TranslationUnavailable, make_provider
+
+        def fetch(provider, name):
+            try:
+                models = provider.list_models()
+            except TranslationUnavailable as e:
+                print(f"cannot list models: {e}", file=sys.stderr, flush=True)
+                if report:
+                    self.state.set_current("service_status", tr("获取模型失败：{error}", error=e))
+                return
+            self.state.send("models", (name, models))
+            if report:
+                status = tr("已获取 {count} 个模型", count=len(models))
+                if not self.state.current.get("translate"):
+                    status += tr("（“翻译字幕”还没打开，打开后才会翻译）")
+                self.state.set_current("service_status", status)
+
+        if report:
+            self.state.set_current("service_status", tr("正在获取模型…"))
+        current = self.state.current
+        # Choosing a model from the list must not need a model to be chosen first.
+        config = {**current, "openai_model": current["openai_model"] or "any"}
+        provider = make_provider(config, load_api_keys())
+        threading.Thread(target=fetch, args=(provider, current["provider"]), daemon=True).start()
+
+    def _test_model(self):
+        """Try the selected model with one short translation and say how that went."""
+        if not self.translator:
+            return
+        from .translation_providers import make_provider
+
+        def run(provider, system):
+            start = time.monotonic()
+            try:
+                text = provider.translate(system, "Hello, this is a test.", [], True, lambda: False)
+            except Exception as e:  # whatever it was, this is where it should be reported
+                result = tr("不可用：{error}", error=str(e) or type(e).__name__)
+            else:
+                result = tr("可用，用时 {seconds} 秒：{reply}", seconds=f"{time.monotonic() - start:.1f}", reply=text)
+                if getattr(provider, "no_reasoning", None):
+                    result += tr("（这个模型不接受所选的思考强度，已改用服务默认）")
+            self.state.set_current("service_status", result)
+
+        self.state.set_current("service_status", tr("正在测试…"))
+        provider = make_provider(self.state.current, load_api_keys(), max_retries=0)
+        threading.Thread(target=run, args=(provider, self.translator.system), daemon=True).start()
+
+    def _models_arrived(self, name, models):
+        from .translation_providers import default_model
+
+        self.state.set_current(f"{name}_models", models)
+        current = self.state.current
+        # A model that no longer exists must not stop translation working.
+        if name == "claude" and models and current["claude_model"] not in [m["id"] for m in models]:
+            model = default_model(models)
+            self.translator.configure(model=model)
+            self.state.set_current("claude_model", model)
 
     def run(self):
         try:
+            self._fetch_models()
             self._start_input()
             print("开始识别，按 Ctrl+C 退出。", file=sys.stderr, flush=True)
             while not self.state.done.is_set():
@@ -265,11 +331,11 @@ class Pipeline:
         if self.state.notice_expires is not None:
             return
         if self.state.current["paused"]:
-            self.state.set_notice("已暂停")
+            self.state.set_notice(tr("已暂停"))
         elif self.args.file or self.mixer.buffers:
             self.state.set_notice("")
         else:
-            self.state.set_notice("没有在听：右键点字幕，选择麦克风或电脑声音")
+            self.state.set_notice(tr("没有在听：右键点字幕，选择麦克风或电脑声音"))
 
     def _emit(self, segments):
         for segment in segments:
@@ -334,6 +400,22 @@ class Pipeline:
             self.state.problem_reported = False
             if self.translator:
                 self.translator.configure(provider=self._make_provider())
+                self._fetch_models()
+        elif name == "api_key_changed":
+            self.state.problem_reported = False
+            if self.translator:
+                self.translator.configure(provider=self._make_provider())
+                # Fetching the models also shows at once whether the key works.
+                self._fetch_models(report=True)
+        elif name == "refresh_models":
+            self._fetch_models(report=True)
+        elif name == "test_model":
+            self._test_model()
+        elif name == "models":
+            self._models_arrived(*value)
+        elif name in ("thinking", "openai_thinking"):
+            self.translator.configure(thinking=value)
+            self.state.set_current(name, value)
         elif name == "translate":
             self._finish_utterance()
             self.state.set_live_translation("")
@@ -355,7 +437,7 @@ class Pipeline:
 
         if self.mic.silent_for() > SILENCE_WARNING_SECONDS and not self.warned_silent_mic:
             self.warned_silent_mic = True
-            message = "麦克风没有声音：请检查系统的麦克风权限和所选设备"
+            message = tr("麦克风没有声音：请检查系统的麦克风权限和所选设备")
             print(message, file=sys.stderr, flush=True)
             self.state.set_notice(message, seconds=ERROR_NOTICE_SECONDS)
 
@@ -386,7 +468,7 @@ def parse_args():
     parser.add_argument("--openai-model", help="OpenAI 兼容接口的模型名，用 --provider openai 时必填")
     parser.add_argument("--openai-base-url", help="OpenAI 兼容接口的地址，默认读取 OPENAI_BASE_URL，再默认 OpenAI 官方")
     parser.add_argument("--glossary", help="术语表文本文件，每行一条，如 mantel board = 壁炉台")
-    parser.add_argument("--effort", default="low", help="Claude effort 等级，默认 low")
+    parser.add_argument("--effort", choices=[THINKING_OFF, *EFFORT_LEVELS], help="Claude 思考强度，off 表示关闭，默认用菜单里选的")
     parser.add_argument("--no-translate", action="store_true", help="只识别，不调用 Claude")
     parser.add_argument("--no-overlay", action="store_true", help="不显示字幕窗口，只输出到终端")
     args = parser.parse_args()
@@ -399,12 +481,16 @@ def parse_args():
             parser.error(f"无法读取术语表：{e}")
     # Options given on the command line win over what was last chosen in the menu.
     settings = load_settings()
+    set_language(settings["ui_language"])
     for key in ("device", "language", "target", "claude_model", "provider", "openai_model", "openai_base_url"):
         if getattr(args, key) is None:
             setattr(args, key, settings[key])
     args.mic = args.source in ("mic", "both") if args.source else settings["mic"]
     args.system_audio = args.source in ("system", "both") if args.source else settings["system_audio"]
     args.asr_size = settings["asr_size"]
+    args.claude_models = settings["claude_models"]
+    args.thinking = args.effort or settings["thinking"]
+    args.openai_thinking = args.effort or settings["openai_thinking"]
     args.translate = settings["translate"] and not args.no_translate
     args.live_translate = settings["live_translate"]
     if args.no_overlay and args.provider == "openai" and not args.openai_model:
@@ -444,6 +530,11 @@ def main():
         "language": args.language,
         "target": args.target,
         "claude_model": args.claude_model,
+        "claude_models": args.claude_models,
+        "openai_models": [],
+        "thinking": args.thinking,
+        "openai_thinking": args.openai_thinking,
+        "service_status": "",
         "provider": args.provider,
         "openai_model": args.openai_model,
         "openai_base_url": args.openai_base_url,
@@ -456,11 +547,11 @@ def main():
         # First run of the app: ask for what it needs rather than failing later.
         state.wants_settings = not is_configured(state.current, load_api_keys())
     if not args.file:
-        sources = [name for name, on in (("麦克风", args.mic), ("电脑声音", args.system_audio)) if on]
-        print(f"听：{' + '.join(sources) or '无'}", file=sys.stderr)
+        sources = [tr(name) for name, on in (("麦克风", args.mic), ("电脑声音", args.system_audio)) if on]
+        print(f"{tr('听什么')}: {' + '.join(sources) or '-'}", file=sys.stderr)
     model = args.openai_model if args.provider == "openai" else args.claude_model
-    translation = f"{args.target}（{model}）" if args.translate else "不翻译"
-    print(f"源语言：{args.language} → {translation}", file=sys.stderr, flush=True)
+    translation = f"{args.target} ({model})" if args.translate else tr("不翻译")
+    print(f"{tr('源语言')}: {args.language} → {translation}", file=sys.stderr, flush=True)
 
     def run_worker():
         try:

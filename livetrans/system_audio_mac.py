@@ -4,6 +4,7 @@ import threading
 import numpy as np
 
 from .audio import SAMPLE_RATE, AudioError
+from .i18n import tr
 
 SYSTEM_AUDIO_START_TIMEOUT = 15
 
@@ -27,7 +28,7 @@ class SystemAudio:
         )
         displays = content.displays()
         if not displays:
-            raise AudioError("找不到可以采集声音的显示器")
+            raise AudioError(tr("找不到可以采集声音的显示器"))
 
         config = sck.SCStreamConfiguration.alloc().init()
         config.setCapturesAudio_(True)
@@ -50,7 +51,7 @@ class SystemAudio:
         )
         if not added:
             self.stream = None
-            raise AudioError(f"无法采集电脑声音：{error.localizedDescription()}")
+            raise AudioError(tr("无法采集电脑声音：{error}", error=error.localizedDescription()))
         self._wait_for(self.stream.startCaptureWithCompletionHandler_, 1)
 
     def stop(self):
@@ -70,12 +71,12 @@ class SystemAudio:
 
         call(handler)
         if not done.wait(SYSTEM_AUDIO_START_TIMEOUT):
-            raise AudioError("启动电脑声音采集超时")
+            raise AudioError(tr("启动电脑声音采集超时"))
         error = results[-1]
         if error is not None and check:
             raise AudioError(
-                "无法采集电脑声音，请在“系统设置 > 隐私与安全性 > 录屏与系统录音”中允许当前终端"
-                f"（{error.localizedDescription()}）"
+                tr("无法采集电脑声音，请在“系统设置 > 隐私与安全性 > 录屏与系统录音”中允许本程序")
+                + f" ({error.localizedDescription()})"
             )
         return results[0] if result_count == 2 else None
 

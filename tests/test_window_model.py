@@ -1,8 +1,8 @@
-import sys
-
 from livetrans.__main__ import State
+from livetrans.i18n import set_language
+from livetrans.key_store import KeyStoreError
 from livetrans.settings import load_settings
-from livetrans.window_model import Action, Header, Separator, Status, SubtitleController, Submenu, page_layout
+from livetrans.window_model import Slider, Action, Header, Separator, Status, SubtitleController, Submenu, page_layout
 
 
 class FakeWindow(SubtitleController):
@@ -20,6 +20,9 @@ class FakeWindow(SubtitleController):
     def reset_frame(self):
         pass
 
+    def apply_language(self):
+        self.language_changes = getattr(self, "language_changes", 0) + 1
+
     def open_settings(self, page=None):
         self.opened_settings = page
 
@@ -30,6 +33,13 @@ class FakeWindow(SubtitleController):
         self.appearance_changes += 1
 
 
+MODELS = [
+    {"id": "claude-opus-5-5", "name": "Opus 5.5", "efforts": ["low", "high", "max"], "thinking_off": None, "adaptive": True},
+    {"id": "claude-haiku-5-5", "name": "Haiku 5.5", "efforts": ["low", "high"], "thinking_off": "disabled", "adaptive": True},
+    {"id": "claude-old", "name": "Old", "efforts": [], "thinking_off": "disabled", "adaptive": False},
+]
+
+
 def window(tmp_path, **current):
     state = State()
     state.can_choose_input = True
@@ -37,7 +47,7 @@ def window(tmp_path, **current):
     state.current = {
         "mic": True, "system_audio": False, "device": None, "paused": False, "translate": True,
         "live_translate": True, "language": "auto", "target": "简体中文",
-        "claude_model": "claude-haiku-5-5", **current,
+        "claude_model": "claude-haiku-5-5", "thinking": "off", "claude_models": MODELS, **current,
     }
     return FakeWindow(state, tmp_path / "settings.json")
 
@@ -66,16 +76,9 @@ def test_submenu_marks_selection_and_choosing_works(tmp_path):
     w = window(tmp_path)
     models = item(w, "翻译模型")
     assert isinstance(models, Submenu)
-    assert [a.checked for a in models.actions] == [True, False, False]
-    models.actions[1].callback()
-    assert w.state.commands.get() == ("claude_model", "claude-sonnet-5-5")
-
-
-def test_translation_controls_disabled_when_translation_off(tmp_path):
-    w = window(tmp_path, translate=False)
-    assert item(w, "边说边翻译").enabled is False
-    assert item(w, "翻译成").enabled is False
-    assert item(w, "源语言").enabled is True
+    assert [a.checked for a in models.actions] == [False, True, False]
+    models.actions[0].callback()
+    assert w.state.commands.get() == ("claude_model", "claude-opus-5-5")
 
 
 def test_appearance_change_reaches_the_window(tmp_path):
@@ -101,17 +104,28 @@ def row(window_, title):
     return next(r for r in rows if r.title == title)
 
 
-def test_api_key_is_saved_apart_from_settings_and_only_for_this_user(tmp_path):
+def test_api_key_goes_to_the_key_store_and_not_the_settings(tmp_path, backend):
     w = window(tmp_path, provider="claude")
     row(w, "API Key").on_change("  sk-secret  ")
-    assert w.state.commands.get() == ("service", {})
-    credentials = tmp_path / "credentials.json"
-    assert "sk-secret" in credentials.read_text()
-    if sys.platform != "win32":  # %APPDATA% is what keeps it private on Windows
-        assert credentials.stat().st_mode & 0o077 == 0
+    assert w.state.commands.get() == ("api_key_changed", None)
+    assert backend.passwords[("LiveTrans", "claude")] == "sk-secret"
     assert row(w, "API Key").value == "sk-secret"
     w.save()
-    assert "sk-secret" not in (tmp_path / "settings.json").read_text()
+    assert not [p.name for p in tmp_path.iterdir() if "sk-secret" in p.read_text(encoding="utf-8")]
+
+
+def test_key_that_cannot_be_stored_is_reported_and_not_kept(tmp_path, monkeypatch):
+    w = window(tmp_path, provider="claude")
+
+    def refuse(*_):
+        raise KeyStoreError("no")
+
+    monkeypatch.setattr("livetrans.window_model.save_api_key", refuse)
+    row(w, "API Key").on_change("sk-secret")
+    assert w.state.notice == "no"
+    assert w.state.current["service_status"] == "no"
+    assert row(w, "API Key").value == ""
+    assert w.state.commands.empty()
 
 
 def test_unchanged_key_sends_nothing(tmp_path):
@@ -181,3 +195,100 @@ def test_settings_are_stored_as_utf8(tmp_path):
     w.save()
     assert path.read_bytes().decode("utf-8")
     assert load_settings(path)["target"] == "繁體中文"
+
+
+def test_choosing_language_changes_menu_and_pages_and_is_saved(tmp_path):
+    w = window(tmp_path, provider="claude")
+    item(w, "界面语言").actions[2].callback()
+    try:
+        assert w.language_changes == 1
+        assert "Quit" in [getattr(i, "title", None) for i in w.menu_model()]
+        pages = w.settings_pages()
+        assert [p.title for p in pages] == ["Sound", "Translation", "Subtitles", "About"]
+        titles = [r.title for g in pages[1].groups for r in g.rows]
+        assert "Source Language" in titles
+        assert load_settings(tmp_path / "settings.json")["ui_language"] == "en"
+    finally:
+        set_language("zh")
+
+
+def test_models_come_from_the_service_with_the_newest_haiku_recommended(tmp_path):
+    w = window(tmp_path, provider="claude")
+    assert [label for label, _ in row(w, "模型").options] == ["Opus 5.5", "Haiku 5.5（推荐）", "Old"]
+    assert [a.title for a in item(w, "翻译模型").actions] == ["Opus 5.5", "Haiku 5.5（推荐）", "Old"]
+
+
+def test_selected_model_is_listed_before_the_service_has_answered(tmp_path):
+    w = window(tmp_path, provider="claude", claude_models=[])
+    assert row(w, "模型").options == [("claude-haiku-5-5", "claude-haiku-5-5")]
+    assert "思考强度" not in [getattr(i, "title", None) for i in w.menu_model()]
+
+
+def test_thinking_is_a_slider_with_off_recommended(tmp_path):
+    w = window(tmp_path, provider="claude")
+    slider = row(w, "思考强度")
+    assert isinstance(slider, Slider)
+    assert slider.options == [("关闭（推荐）", "off"), ("低", "low"), ("高", "high")]
+    assert slider.value == "off"
+    slider.on_change("high")
+    assert w.state.commands.get() == ("thinking", "high")
+
+
+def test_model_that_cannot_turn_thinking_off_does_not_offer_it(tmp_path):
+    w = window(tmp_path, provider="claude", claude_model="claude-opus-5-5")
+    slider = row(w, "思考强度")
+    assert [value for _, value in slider.options] == ["low", "high", "max"]
+    assert slider.options[0][0] == "低（推荐）"
+    assert slider.value == "low"  # the saved "off" cannot apply here
+
+
+def test_model_with_nothing_to_choose_has_no_thinking_control(tmp_path):
+    w = window(tmp_path, provider="claude", claude_model="claude-old")
+    assert "思考强度" not in [r.title for p in w.settings_pages() for g in p.groups for r in g.rows]
+    assert "思考强度" not in [getattr(i, "title", None) for i in w.menu_model()]
+
+
+def test_models_are_remembered_for_the_next_start(tmp_path):
+    w = window(tmp_path)
+    w.save()
+    assert [m["id"] for m in load_settings(tmp_path / "settings.json")["claude_models"]] == [m["id"] for m in MODELS]
+
+
+def test_openai_service_offers_its_models_and_a_thinking_slider(tmp_path):
+    w = window(tmp_path, provider="openai", openai_model="a", openai_base_url="", openai_models=[{"id": "a", "name": "a"}])
+    assert row(w, "服务提供的模型").options == [("a", "a")]
+    slider = row(w, "思考强度")
+    assert isinstance(slider, Slider)
+    assert slider.value == "off"
+    assert [value for _, value in slider.options][:3] == ["default", "off", "minimal"]
+    slider.on_change("high")
+    assert w.state.commands.get() == ("openai_thinking", "high")
+    assert w.settings["openai_thinking"] == "high"
+
+
+def test_both_services_can_fetch_and_test_and_show_the_result(tmp_path):
+    for provider in ("claude", "openai"):
+        w = window(tmp_path, provider=provider, openai_model="a", openai_base_url="", service_status="")
+        assert "结果" not in [r.title for p in w.settings_pages() for g in p.groups for r in g.rows]
+        row(w, "模型列表").callback()
+        assert w.state.commands.get() == ("refresh_models", None)
+        row(w, "模型测试").callback()
+        assert w.state.commands.get() == ("test_model", None)
+        w.state.current["service_status"] = "可用"
+        assert row(w, "结果").value == "可用"
+
+
+def test_translation_choices_can_be_made_while_translation_is_off(tmp_path):
+    w = window(tmp_path, translate=False, provider="claude")
+    for title in ("模型", "思考强度", "翻译成", "边说边翻译"):
+        assert row(w, title).enabled, title
+    assert item(w, "翻译模型").enabled
+    assert row(w, "翻译字幕").value is False
+
+
+def test_translation_choices_are_unavailable_when_started_without_translation(tmp_path):
+    w = window(tmp_path, provider="claude")
+    w.state.can_translate = False
+    assert not row(w, "模型").enabled
+    assert not row(w, "API Key").enabled
+

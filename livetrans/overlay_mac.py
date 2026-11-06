@@ -80,6 +80,7 @@ from Foundation import (
     NSURL,
 )
 
+from .i18n import tr
 from .settings import SETTINGS_PATH
 from .settings_mac import SettingsWindow, install_app_menu
 from .window_model import (
@@ -101,6 +102,7 @@ from .window_model import (
     SOURCE_SIZE_RATIO,
     TEXT_COLORS,
     TOP,
+    PAGE_TRANSLATION,
     Header,
     Separator,
     Status,
@@ -402,6 +404,14 @@ class SubtitleWindow(SubtitleController):
             self.settings_window = SettingsWindow(self)
         self.settings_window.show(page)
 
+    def install_menu(self):
+        self.menu_target = install_app_menu(NSApplication.sharedApplication(), self.open_settings)
+
+    def apply_language(self):
+        self.install_menu()
+        if self.settings_window:
+            self.settings_window.apply_language()
+
     def open_url(self, url):
         NSWorkspace.sharedWorkspace().openURL_(NSURL.URLWithString_(url))
 
@@ -515,7 +525,7 @@ def run_overlay(state, shutdown_timeout, exit_now):
     delegate = AppDelegate.alloc().init()
     delegate.window = window
     app.setDelegate_(delegate)
-    delegate.menu_target = install_app_menu(app, window.open_settings)
+    window.install_menu()
     shown_version = [None]
     closed_at = [None]
 
@@ -529,7 +539,7 @@ def run_overlay(state, shutdown_timeout, exit_now):
                 if state.error:
                     # With no terminal, this may be the only place the reason shows up.
                     alert = NSAlert.alloc().init()
-                    alert.setMessageText_("字幕已停止")
+                    alert.setMessageText_(tr("字幕已停止"))
                     alert.setInformativeText_(state.error)
                     app.activateIgnoringOtherApps_(True)
                     alert.runModal()
@@ -537,7 +547,7 @@ def run_overlay(state, shutdown_timeout, exit_now):
             return
         if state.wants_settings:
             state.wants_settings = False
-            window.open_settings("翻译")
+            window.open_settings(PAGE_TRANSLATION)
         entries, live_source, live_translation, version = state.snapshot()
         if version != shown_version[0]:
             shown_version[0] = version

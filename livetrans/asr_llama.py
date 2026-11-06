@@ -22,6 +22,7 @@ from pathlib import Path
 import numpy as np
 
 from .audio import SAMPLE_RATE
+from .i18n import tr
 from .settings import ASR_MODELS
 
 DEFAULT_MODEL = ASR_MODELS["llama"]["1.7b"][0]
@@ -89,10 +90,7 @@ class LlamaBackend:
 
     def _start_server(self, model, executable):
         if not executable:
-            raise RuntimeError(
-                "找不到 llama-server。请先安装 llama.cpp（Windows：winget install llama.cpp），"
-                "或用 --llama-server 指定路径。"
-            )
+            raise RuntimeError(tr("找不到 llama-server。请先安装 llama.cpp（Windows：winget install llama.cpp），或用 --llama-server 指定路径。"))
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0))
             port = probe.getsockname()[1]
@@ -118,7 +116,7 @@ class LlamaBackend:
         deadline = time.monotonic() + SERVER_START_TIMEOUT
         while time.monotonic() < deadline:
             if self.process.poll() is not None:
-                raise RuntimeError(f"llama-server 启动失败，请查看日志：{self.log_path}")
+                raise RuntimeError(tr("llama-server 启动失败，请查看日志：{log}", log=self.log_path))
             try:
                 with urllib.request.urlopen(f"{self.url}/health", timeout=2) as reply:
                     if reply.status == 200:
@@ -127,7 +125,7 @@ class LlamaBackend:
                 pass
             time.sleep(0.5)
         self.shutdown()
-        raise RuntimeError(f"llama-server 启动超时，请查看日志：{self.log_path}")
+        raise RuntimeError(tr("llama-server 启动超时，请查看日志：{log}", log=self.log_path))
 
     def transcribe(self, samples, language):
         messages = [{

@@ -14,11 +14,13 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QPushButton,
     QScrollArea,
+    QSlider,
     QVBoxLayout,
     QWidget,
 )
 
-from .window_model import Button, Choice, Field, Info, Toggle, page_layout
+from .i18n import tr
+from .window_model import Button, Choice, Field, Info, Slider, Toggle, page_layout
 
 LIGHT = dict(window="#f3f3f3", side="#ebebeb", card="#ffffff", border="#e0e0e0", text="#1b1b1b", muted="#6b6b6b", accent="#0a84ff", control="#fbfbfb", hover="#dcdcdc")
 DARK = dict(window="#202020", side="#2a2a2a", card="#2d2d2d", border="#3c3c3c", text="#f2f2f2", muted="#a8a8a8", accent="#0a84ff", control="#383838", hover="#3a3a3a")
@@ -56,6 +58,7 @@ class Switch(QAbstractButton):
         super().__init__()
         self.setCheckable(True)
         self.setCursor(Qt.PointingHandCursor)
+        self.setFocusPolicy(Qt.ClickFocus)  # so that a field being edited gets saved
         self.accent = QColor(accent)
         self._position = 0.0
         self.animation = QPropertyAnimation(self, b"position", self)
@@ -128,6 +131,39 @@ class Segments(QWidget):
             button.setChecked(True)
 
 
+class StopSlider(QWidget):
+    """The name of the current stop, then a slider that can only rest on a stop."""
+
+    def __init__(self, labels, on_choose):
+        super().__init__()
+        self.labels = labels
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(10)
+        self.name = QLabel()
+        self.name.setObjectName("InfoValue")
+        self.slider = QSlider(Qt.Horizontal)
+        self.slider.setRange(0, len(labels) - 1)
+        self.slider.setPageStep(1)
+        self.slider.setTickPosition(QSlider.TicksBelow)
+        self.slider.setTickInterval(1)
+        self.slider.setFixedWidth(200)
+        layout.addWidget(self.name)
+        layout.addWidget(self.slider)
+        self.slider.valueChanged.connect(self._moved)
+        self.on_choose = on_choose
+
+    def _moved(self, index):
+        self.name.setText(self.labels[index])
+        self.on_choose(index)
+
+    def select(self, index):
+        self.slider.blockSignals(True)
+        self.slider.setValue(index)
+        self.slider.blockSignals(False)
+        self.name.setText(self.labels[index])
+
+
 class SettingsWindow:
     def __init__(self, controller):
         self.controller = controller
@@ -139,7 +175,7 @@ class SettingsWindow:
 
         self.window = QWidget()
         self.window.setObjectName("Settings")
-        self.window.setWindowTitle("LiveTrans 设置")
+        self.window.setWindowTitle(tr("LiveTrans 设置"))
         self.window.setStyleSheet(STYLE.format(**self.colors))
         self.window.resize(780, 580)
         self.window.setMinimumSize(640, 420)
@@ -161,11 +197,17 @@ class SettingsWindow:
         layout.addWidget(self.sidebar)
         layout.addWidget(self.scroll, 1)
 
-    def show_page(self, title=None):
+    def apply_language(self):
+        self.window.setWindowTitle(tr("LiveTrans 设置"))
+        for index, page in enumerate(self.controller.settings_pages()):
+            self.sidebar.item(index).setText(page.title)
+        self.sync()
+
+    def show_page(self, page_index=None):
         self.controller.refresh_devices()
         pages = self.controller.settings_pages()
-        if title:
-            self.page_index = next(i for i, page in enumerate(pages) if page.title == title)
+        if page_index is not None:
+            self.page_index = page_index
         self.sidebar.blockSignals(True)
         self.sidebar.setCurrentRow(self.page_index)
         self.sidebar.blockSignals(False)
@@ -196,6 +238,7 @@ class SettingsWindow:
         self.controls = []
         body = QWidget()
         body.setObjectName("Page")
+        body.setFocusPolicy(Qt.ClickFocus)  # clicking anywhere finishes editing, which saves it
         column = QVBoxLayout(body)
         column.setContentsMargins(28, 22, 28, 28)
         column.setSpacing(6)
@@ -255,11 +298,13 @@ class SettingsWindow:
         if isinstance(row, Toggle):
             control = Switch(self.colors["accent"])
             control.toggled.connect(self._after(row.on_change))
-        elif isinstance(row, Choice):
+        elif isinstance(row, (Choice, Slider)):
             values = [value for _, value in row.options]
             labels = [label for label, _ in row.options]
             choose = self._after(lambda index, on_change=row.on_change: on_change(values[index]))
-            if row.segmented:
+            if isinstance(row, Slider):
+                control = StopSlider(labels, choose)
+            elif row.segmented:
                 control = Segments(labels, choose)
             else:
                 control = QComboBox()
@@ -279,8 +324,13 @@ class SettingsWindow:
             control = QPushButton(row.label)
             control.clicked.connect(self._after(lambda _checked=False, run=row.callback: run()))
         else:
+            # A result can be a long error message, worth being able to read and copy.
             control = QLabel()
             control.setObjectName("InfoValue")
+            control.setWordWrap(True)
+            control.setMaximumWidth(380)
+            control.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            control.setTextInteractionFlags(Qt.TextSelectableByMouse)
         return control
 
     def _update(self, row, control):
@@ -293,10 +343,10 @@ class SettingsWindow:
         elif isinstance(row, Field):
             if not control.hasFocus():  # never overwrite what is being typed
                 control.setText(row.value)
-        elif isinstance(row, Choice):
+        elif isinstance(row, (Choice, Slider)):
             values = [value for _, value in row.options]
             index = values.index(row.value) if row.value in values else -1
-            if row.segmented:
+            if isinstance(row, Slider) or row.segmented:
                 control.select(index)
             else:
                 control.setCurrentIndex(index)

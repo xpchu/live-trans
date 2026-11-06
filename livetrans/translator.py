@@ -8,6 +8,7 @@ import sys
 import threading
 import traceback
 
+from .i18n import tr
 from .translation_providers import TranslationFailed, TranslationRefused, TranslationUnavailable
 
 SYSTEM_PROMPT = """You translate live speech transcripts into {target} for real-time subtitles.
@@ -65,7 +66,7 @@ class Translator:
             self.system += GLOSSARY_PROMPT.format(glossary=self.glossary)
 
     def configure(self, **config):
-        """Change `target`, `model` or `provider` from the next request on."""
+        """Change `target`, `model`, `thinking` or `provider` from the next request on."""
         with self.changed:
             self.new_config.update(config)
 
@@ -75,6 +76,8 @@ class Translator:
             self.history.clear()  # earlier translations are in the wrong language now
         if "model" in self.new_config:
             self.provider.set_model(self.new_config["model"])
+        if "thinking" in self.new_config:
+            self.provider.set_thinking(self.new_config["thinking"])
         if "provider" in self.new_config:
             self.provider = self.new_config["provider"]
         self.new_config = {}
@@ -107,7 +110,7 @@ class Translator:
             self._translate_until_closed()
         except Exception as e:
             traceback.print_exc()
-            self.state.fail(f"翻译出错：{e}")
+            self.state.fail(tr("翻译出错：{error}", error=e))
 
     def _translate_until_closed(self):
         while True:
@@ -144,11 +147,11 @@ class Translator:
             return
         except TranslationUnavailable as e:
             if final:
-                self._show_untranslated(text, entries, f"翻译失败：{e}")
+                self._show_untranslated(text, entries, tr("翻译失败：{error}", error=e))
             return
         except TranslationRefused:
             if final:
-                self._show_untranslated(text, entries, "翻译被模型拒绝")
+                self._show_untranslated(text, entries, tr("翻译被模型拒绝"))
             return
         if translation is None:
             return
@@ -175,4 +178,4 @@ class Translator:
     def _show_untranslated(self, text, entries, reason):
         print(f"[{reason}]", file=sys.stderr, flush=True)
         print(text, flush=True)  # apart, because only stderr can end up in a log file
-        self._finish(entries, "[未翻译]")
+        self._finish(entries, tr("[未翻译]"))

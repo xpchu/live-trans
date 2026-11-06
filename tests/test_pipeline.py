@@ -1,3 +1,4 @@
+import threading
 from types import SimpleNamespace
 
 import numpy as np
@@ -5,6 +6,7 @@ import numpy as np
 from livetrans.__main__ import Pipeline, State
 from livetrans.audio import BLOCK_SIZE, AudioError, Mixer
 from livetrans.segmenter import Segmenter
+from livetrans.translation_providers import TranslationFailed, TranslationUnavailable
 
 
 class FakeSource:
@@ -150,3 +152,128 @@ def test_model_that_fails_to_load_leaves_the_current_one_working(monkeypatch):
     assert p.state.current["asr_size"] == "1.7b"
     assert "no network" in p.state.notice
     assert p.state.live_translation == ""
+
+
+class RecordingTranslator:
+    def __init__(self):
+        self.config = {}
+
+    def configure(self, **config):
+        self.config.update(config)
+
+    def update_partial(self, _text):
+        pass
+
+
+def test_model_that_no_longer_exists_is_replaced():
+    p = pipeline()
+    p.translator = RecordingTranslator()
+    p.state.current["claude_model"] = "claude-retired"
+    p._carry_out("models", ("claude", [{"id": "claude-opus-9"}, {"id": "claude-haiku-9"}]))
+    assert p.state.current["claude_model"] == "claude-haiku-9"
+    assert p.translator.config == {"model": "claude-haiku-9"}
+    assert len(p.state.current["claude_models"]) == 2
+
+
+def test_existing_model_is_kept_when_the_list_arrives():
+    p = pipeline()
+    p.translator = RecordingTranslator()
+    p.state.current["claude_model"] = "claude-opus-9"
+    p._carry_out("models", ("claude", [{"id": "claude-opus-9"}, {"id": "claude-haiku-9"}]))
+    assert p.state.current["claude_model"] == "claude-opus-9"
+    assert p.translator.config == {}
+
+
+def test_choosing_thinking_reaches_the_translator():
+    p = pipeline()
+    p.translator = RecordingTranslator()
+    p._carry_out("thinking", "high")
+    assert p.translator.config == {"thinking": "high"}
+    assert p.state.current["thinking"] == "high"
+
+
+class FakeProvider:
+    def __init__(self, translate=None, models=None):
+        self.translate_result = translate
+        self.models = models
+
+    def translate(self, *_):
+        if isinstance(self.translate_result, Exception):
+            raise self.translate_result
+        return self.translate_result
+
+    def list_models(self):
+        if isinstance(self.models, Exception):
+            raise self.models
+        return self.models
+
+
+def service_pipeline(monkeypatch, provider):
+    p = pipeline()
+    p.translator = SimpleNamespace(system="system", configure=lambda **_: None, update_partial=lambda _: None)
+    p.state.current.update(provider="openai", openai_model="", openai_base_url="", service_status="", translate=True)
+    monkeypatch.setattr("livetrans.translation_providers.make_provider", lambda *_, **__: provider)
+    threads = []
+    real_thread = threading.Thread
+    monkeypatch.setattr("livetrans.__main__.threading.Thread", lambda **k: threads.append(real_thread(**k)) or threads[-1])
+    p.finish_threads = lambda: [t.join() for t in threads]
+    return p
+
+
+def test_model_test_reports_success(monkeypatch):
+    p = service_pipeline(monkeypatch, FakeProvider(translate="你好"))
+    p._carry_out("test_model", None)
+    p.finish_threads()
+    assert p.state.current["service_status"].startswith("可用")
+    assert "你好" in p.state.current["service_status"]
+
+
+def test_model_test_reports_failure(monkeypatch):
+    p = service_pipeline(monkeypatch, FakeProvider(translate=TranslationFailed("Key 无效")))
+    p._carry_out("test_model", None)
+    p.finish_threads()
+    assert p.state.current["service_status"] == "不可用：Key 无效"
+
+
+def test_fetching_on_request_reports_the_count(monkeypatch):
+    p = service_pipeline(monkeypatch, FakeProvider(models=[{"id": "a"}]))
+    p._carry_out("refresh_models", None)
+    p.finish_threads()
+    assert p.state.current["service_status"] == "已获取 1 个模型"
+    assert p.state.commands.get() == ("models", ("openai", [{"id": "a"}]))
+
+
+def test_fetching_on_request_reports_failure(monkeypatch):
+    p = service_pipeline(monkeypatch, FakeProvider(models=TranslationUnavailable("404")))
+    p._carry_out("refresh_models", None)
+    p.finish_threads()
+    assert p.state.current["service_status"] == "获取模型失败：404"
+
+
+def test_fetching_at_startup_says_nothing(monkeypatch):
+    p = service_pipeline(monkeypatch, FakeProvider(models=TranslationUnavailable("no key")))
+    p._fetch_models()
+    p.finish_threads()
+    assert p.state.current["service_status"] == ""
+
+
+def test_new_key_is_used_and_checked_at_once(monkeypatch):
+    p = service_pipeline(monkeypatch, FakeProvider(models=[{"id": "a"}]))
+    configured = {}
+    p.translator = SimpleNamespace(system="s", configure=lambda **c: configured.update(c), update_partial=lambda _: None)
+    p.state.current["translate"] = True
+    p.state.problem_reported = True
+    p._carry_out("api_key_changed", None)
+    p.finish_threads()
+    assert "provider" in configured
+    assert p.state.problem_reported is False
+    assert p.state.current["service_status"] == "已获取 1 个模型"
+
+
+def test_new_key_reminds_that_translation_is_still_off(monkeypatch):
+    p = service_pipeline(monkeypatch, FakeProvider(models=[{"id": "a"}]))
+    p.state.current["translate"] = False
+    p._carry_out("api_key_changed", None)
+    p.finish_threads()
+    assert "翻译字幕" in p.state.current["service_status"]
+

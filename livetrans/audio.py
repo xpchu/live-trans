@@ -6,6 +6,8 @@ import time
 import numpy as np
 import sounddevice as sd
 
+from .i18n import tr
+
 SAMPLE_RATE = 16000
 BLOCK_SIZE = 512  # the only chunk size Silero VAD accepts at 16 kHz
 MAX_LAG_SAMPLES = 4000  # 0.25 s: how long to wait for a source that has gone quiet
@@ -126,7 +128,7 @@ class Microphone:
             self.stream.start()
         except (sd.PortAudioError, ValueError) as e:
             self.stream = None
-            raise AudioError(f"无法打开麦克风 {self.device or '系统默认'}：{e}") from e
+            raise AudioError(tr("无法打开麦克风 {device}：{error}", device=self.device or tr("系统默认"), error=e)) from e
         self.started_at = time.monotonic()
         self.heard_signal = False
 

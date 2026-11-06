@@ -10,8 +10,17 @@ else:
     _SETTINGS_DIR = Path.home() / "Library" / "Application Support" / "live-trans"
 SETTINGS_DIR = _SETTINGS_DIR
 SETTINGS_PATH = _SETTINGS_DIR / "settings.json"
-CREDENTIALS_PATH = _SETTINGS_DIR / "credentials.json"
+CREDENTIALS_PATH = _SETTINGS_DIR / "credentials.json"  # only where earlier versions kept keys
 APP_VERSION = "1.0.0"
+
+THINKING_OFF = "off"
+# How hard a Claude model may think, weakest first. Each model supports some of these.
+EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
+
+SERVICE_DEFAULT = "default"
+# OpenAI's reasoning_effort, which compatible services follow to varying degrees. No service
+# says which values a model accepts, so all are on offer and a refusal is handled when it comes.
+OPENAI_THINKING = (SERVICE_DEFAULT, THINKING_OFF, "minimal", *EFFORT_LEVELS)
 
 # Local speech recognition models: {backend: {size: (model, download size)}}.
 ASR_MODELS = {
@@ -45,11 +54,7 @@ OPTIONS = {
         ("日本語", "日本語"),
         ("한국어", "한국어"),
     ],
-    "claude_model": [
-        ("Haiku 5.5（最快最省）", "claude-haiku-5-5"),
-        ("Sonnet 5.5（居中）", "claude-sonnet-5-5"),
-        ("Opus 5.5（最强，较慢）", "claude-opus-5-5"),
-    ],
+    "ui_language": [("跟随系统", "auto"), ("简体中文", "zh"), ("English", "en")],
     "asr_size": [("0.6B（更快）", "0.6b"), ("1.7B（更准）", "1.7b")],
     "provider": [("Claude", "claude"), ("OpenAI 兼容接口", "openai")],
     "opacity": [("10%", 0.1), ("30%", 0.3), ("50%", 0.5), ("65%", 0.65), ("80%", 0.8), ("不透明", 1.0)],
@@ -58,9 +63,13 @@ OPTIONS = {
 }
 
 DEFAULTS = {
+    "ui_language": "zh",
     "language": "auto",
     "target": "简体中文",
-    "claude_model": "claude-haiku-5-5",
+    "claude_model": "claude-haiku-5-5",  # the list to choose from comes from the service
+    "claude_models": [],  # that list as last seen, so it is there before the service answers
+    "thinking": THINKING_OFF,
+    "openai_thinking": THINKING_OFF,
     "asr_size": "1.7b",
     "provider": "claude",
     "openai_model": "",
@@ -90,7 +99,14 @@ def load_settings(path=SETTINGS_PATH):
     for key, options in OPTIONS.items():
         if saved.get(key) in [value for _, value in options]:
             settings[key] = saved[key]
-    for key in ("device", "openai_model", "openai_base_url"):
+    if saved.get("thinking") in (THINKING_OFF, *EFFORT_LEVELS):
+        settings["thinking"] = saved["thinking"]
+    if saved.get("openai_thinking") in OPENAI_THINKING:
+        settings["openai_thinking"] = saved["openai_thinking"]
+    models = saved.get("claude_models")
+    if isinstance(models, list) and all(isinstance(m, dict) and isinstance(m.get("id"), str) for m in models):
+        settings["claude_models"] = models
+    for key in ("device", "claude_model", "openai_model", "openai_base_url"):
         if isinstance(saved.get(key), str):
             settings[key] = saved[key]
     for key in ("mic", "system_audio", "translate", "live_translate", "show_source"):
@@ -110,26 +126,3 @@ def save_settings(settings, path=SETTINGS_PATH):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(settings, ensure_ascii=False), encoding="utf-8")
-
-
-def load_api_keys(path=CREDENTIALS_PATH):
-    """API keys entered in the settings window: {"claude": ..., "openai": ...}."""
-    try:
-        saved = json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    if not isinstance(saved, dict):
-        return {}
-    return {name: key for name, key in saved.items() if isinstance(key, str) and key}
-
-
-def save_api_key(name, key, path=CREDENTIALS_PATH):
-    """Stored apart from the settings, readable only by this user."""
-    keys = load_api_keys(path)
-    keys[name] = key
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(descriptor, "w", encoding="utf-8") as f:
-        os.chmod(path, 0o600)  # the file may predate this mode
-        json.dump(keys, f)

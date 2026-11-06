@@ -29,6 +29,7 @@ jobs:
 
       # Runs what was packaged: bundled llama-server, the 0.6B model, real recognition.
       # No sound card or GPU here, and subtitles go nowhere, so exit codes are the check.
+      # Translation points at nothing, which is reported per subtitle without stopping the app.
       - name: Try the packaged app
         timeout-minutes: 30
         shell: pwsh
@@ -42,12 +43,15 @@ jobs:
           $folder = "$env:APPDATA\live-trans"
           New-Item -ItemType Directory -Force $folder | Out-Null
           [IO.File]::WriteAllText("$folder\settings.json", '{"asr_size": "0.6b"}')
+          # A key in the old plain text file should move to Credential Manager and the file go.
+          [IO.File]::WriteAllText("$folder\credentials.json", '{"openai": "dummy-for-testing"}')
           foreach ($extra in @('--no-overlay'), @()) {
-            $arguments = @('--no-translate', '--language', 'en', '--file', "`"$wav`"") + $extra
+            $arguments = @('--provider', 'openai', '--openai-model', 'none', '--openai-base-url', 'http://127.0.0.1:9/v1', '--language', 'en', '--file', "`"$wav`"") + $extra
             $run = Start-Process dist\LiveTrans\LiveTrans.exe -ArgumentList $arguments -Wait -PassThru
             "Exit code with options [$extra]: $($run.ExitCode)"
             if ($run.ExitCode -ne 0) { exit 1 }
           }
+          if (Test-Path "$folder\credentials.json") { "The plain text key file is still there"; exit 1 }
 
       - name: Show logs
         if: always()

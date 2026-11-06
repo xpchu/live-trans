@@ -5,14 +5,18 @@ import sys
 from collections import namedtuple
 
 from .audio import input_devices
+from .i18n import set_language, tr
+from .key_store import KeyStoreError, load_api_keys, save_api_key
+from .translation_providers import default_model, effective_thinking
 from .settings import (
     APP_VERSION,
-    CREDENTIALS_PATH,
+    EFFORT_LEVELS,
+    OPENAI_THINKING,
+    SERVICE_DEFAULT,
+    THINKING_OFF,
     OPTIONS,
     SETTINGS_DIR,
-    load_api_keys,
     load_settings,
-    save_api_key,
     save_settings,
 )
 
@@ -52,6 +56,7 @@ Group = namedtuple("Group", "title rows footer", defaults=("",))
 Info = namedtuple("Info", "title value")
 Toggle = namedtuple("Toggle", "title value on_change enabled", defaults=(True,))
 Choice = namedtuple("Choice", "title options value on_change enabled segmented", defaults=(True, False))
+Slider = namedtuple("Slider", "title options value on_change enabled", defaults=(True,))  # one stop per option
 Field = namedtuple("Field", "title value on_change placeholder secret enabled", defaults=("", False, True))
 Button = namedtuple("Button", "title label callback enabled", defaults=(True,))
 
@@ -60,6 +65,39 @@ if sys.platform == "win32":
 else:
     _PRIVACY = "x-apple.systempreferences:com.apple.preference.security?Privacy_"
     PRIVACY_LINKS = [("麦克风权限", _PRIVACY + "Microphone"), ("录屏与系统录音权限", _PRIVACY + "ScreenCapture")]
+
+
+NOTICE_SECONDS = 6
+EFFORT_LABELS = dict(zip(EFFORT_LEVELS, ("低", "中等", "高", "很高", "最高")))
+EFFORT_LABELS.update({SERVICE_DEFAULT: "服务默认", THINKING_OFF: "关闭（推荐）", "minimal": "极低"})
+PAGE_TRANSLATION = 1  # the page to open when translating needs something
+
+
+def _localized_row(row):
+    """A row of the menu or a settings page in the interface language."""
+    changes = {}
+    for field in ("title", "label", "placeholder"):
+        if field in row._fields and getattr(row, field):
+            changes[field] = tr(getattr(row, field))
+    if isinstance(row, Info):
+        changes["value"] = tr(row.value)
+    if isinstance(row, (Choice, Slider)):
+        changes["options"] = [(tr(label), value) for label, value in row.options]
+    if isinstance(row, Submenu):
+        changes["actions"] = [_localized_row(action) for action in row.actions]
+    return row._replace(**changes)
+
+
+def _localized_page(page):
+    groups = [
+        group._replace(
+            title=tr(group.title) if group.title else "",
+            footer=tr(group.footer) if group.footer else "",
+            rows=[_localized_row(row) for row in group.rows],
+        )
+        for group in page.groups
+    ]
+    return page._replace(title=tr(page.title), groups=groups)
 
 
 def page_layout(page):
@@ -94,37 +132,34 @@ def resized_frame(frame, dx, dy, edges, min_width, min_height):
 
 class SubtitleController:
     """A window implements frame_tuple, copy_text, reset_frame, apply_appearance,
-    open_settings and open_url."""
+    apply_language, open_settings and open_url."""
 
     def __init__(self, state, settings_path):
         self.state = state
         self.settings_path = settings_path
         self.settings = load_settings(settings_path)
         self.content = ([], "", "")
-        self.api_keys = load_api_keys(self.credentials_path())
+        self.api_keys = load_api_keys()
         self.devices = None  # names of the microphones, read when a window needs them
-
-    def credentials_path(self):
-        # Beside the settings, so that tests with their own settings stay self-contained.
-        return self.settings_path.parent / CREDENTIALS_PATH.name
 
     def status_text(self):
         current = self.state.current
         if current.get("paused"):
-            return "⏸ 已暂停"
+            return tr("⏸ 已暂停")
         if not self.state.can_choose_input:
-            return "● 正在播放音频文件"
+            return tr("● 正在播放音频文件")
         sources = [
-            name
+            tr(name)
             for name, on in (("麦克风", current.get("mic")), ("电脑声音", current.get("system_audio")))
             if on
         ]
-        return f"● 正在听：{' + '.join(sources)}" if sources else "○ 没有在听"
+        return tr("● 正在听：{sources}", sources=" + ".join(sources)) if sources else tr("○ 没有在听")
 
     def menu_model(self):
         current = self.state.current
         can_input = self.state.can_choose_input
-        translating = bool(self.state.can_translate and current.get("translate"))
+        # What to translate with can be chosen while translation is off, ready for turning it on.
+        translating = self.state.can_translate
 
         def toggle(title, key, enabled=True):
             on = bool(current.get(key))
@@ -150,7 +185,7 @@ class SubtitleController:
             )
 
         devices = [("系统默认", None)] + [(name, name) for name in input_devices()]
-        return [
+        items = [
             Status(self.status_text()),
             Header("听什么"),
             toggle("麦克风", "mic", can_input),
@@ -170,7 +205,7 @@ class SubtitleController:
             runtime("源语言", "language"),
             runtime("翻译成", "target", translating),
             # Other services are chosen and named on the command line.
-            runtime("翻译模型", "claude_model", translating and current.get("provider") != "openai"),
+            *self._claude_menu(choices, translating and current.get("provider") != "openai"),
             Header("字幕"),
             Action("显示原文", self.toggle_source, self.settings["show_source"]),
             appearance("背景透明度", "opacity"),
@@ -179,10 +214,12 @@ class SubtitleController:
             Action("清空字幕", self.state.clear_entries),
             Action("复制全部字幕", lambda: self.copy_text(self.state.transcript())),
             Action("恢复默认位置和大小", self.reset_frame),
+            choices("界面语言", OPTIONS["ui_language"], self.settings["ui_language"], self.choose_ui_language),
             Separator(),
             Action("设置…", self.open_settings),
             Action("退出", self.state.done.set),
         ]
+        return [_localized_row(item) for item in items]
 
     def refresh_devices(self):
         self.devices = input_devices()
@@ -191,7 +228,7 @@ class SubtitleController:
         current = self.state.current
         can_input = self.state.can_choose_input
         can_translate = self.state.can_translate
-        translating = bool(can_translate and current.get("translate"))
+        translating = can_translate  # all of this can be chosen before translation is turned on
 
         def toggle(title, key, enabled=True):
             return Toggle(title, bool(current.get(key)), lambda on: self.choose_runtime(key, on), enabled)
@@ -230,6 +267,7 @@ class SubtitleController:
 
         provider = current.get("provider") or "claude"
         if provider == "openai":
+            offered = [(m["name"], m["id"]) for m in current.get("openai_models") or []]
             service_rows = [
                 Field(
                     "接口地址", current.get("openai_base_url") or "",
@@ -241,11 +279,36 @@ class SubtitleController:
                 ),
                 self._key_field("openai", "OPENAI_API_KEY", "本地服务一般不需要"),
             ]
+            if offered:
+                service_rows.insert(1, Choice(
+                    "服务提供的模型", offered, current.get("openai_model"),
+                    lambda v: self.choose_service("openai_model", v),
+                ))
+            service_rows.append(Slider(
+                "思考强度", [(tr(EFFORT_LABELS[level]), level) for level in OPENAI_THINKING],
+                current.get("openai_thinking") or THINKING_OFF,
+                lambda v: self.choose_runtime("openai_thinking", v), translating,
+            ))
+            service_footer = "字幕要快，推荐关闭思考。接口不会说明每个模型支持哪些档位，如果模型拒绝所选档位，会自动改用服务默认。部分服务可能忽略这项设置。识别在本机进行；识别出的文字会发给所选的翻译服务。API Key 由系统加密保存在这台电脑上。"
         else:
             service_rows = [
                 self._key_field("claude", "ANTHROPIC_API_KEY", "sk-ant-…"),
-                runtime("模型", "claude_model", translating),
+                Choice(
+                    "模型", self._claude_model_options(), current.get("claude_model"),
+                    lambda v: self.choose_runtime("claude_model", v), translating,
+                ),
             ]
+            thinking = self._thinking_options()
+            if len(thinking) > 1:
+                service_rows.append(Slider(
+                    "思考强度", thinking, self._current_thinking(),
+                    lambda v: self.choose_runtime("thinking", v), translating,
+                ))
+            service_footer = "字幕要快，推荐关闭思考。有些模型不能关闭思考，这时就不提供这一项。识别在本机进行；识别出的文字会发给所选的翻译服务。API Key 由系统加密保存在这台电脑上。"
+        service_rows.append(Button("模型列表", "获取 / 刷新", lambda: self.state.send("refresh_models", None), can_translate))
+        service_rows.append(Button("模型测试", "测试", lambda: self.state.send("test_model", None), can_translate))
+        if current.get("service_status"):
+            service_rows.append(Info("结果", current["service_status"]))
         translation = [
             Group("翻译", [
                 toggle("翻译字幕", "translate", can_translate),
@@ -259,7 +322,7 @@ class SubtitleController:
                     lambda v: self.choose_service("provider", v), can_translate, segmented=True,
                 ),
                 *service_rows,
-            ], "识别在本机进行；识别出的文字会发给所选的翻译服务。API Key 只保存在这台电脑上。"),
+            ], service_footer),
         ]
 
         subtitles = [
@@ -278,21 +341,74 @@ class SubtitleController:
 
         about = [
             Group("", [
+                Choice("界面语言", OPTIONS["ui_language"], self.settings["ui_language"], self.choose_ui_language),
                 Info("版本", APP_VERSION),
                 Info("语音识别", current.get("asr") or ""),
                 Button("设置和日志", "打开文件夹", lambda: self.open_url(SETTINGS_DIR.as_uri())),
             ], "按住字幕顶部可以移动，拖动四边或四角可以缩放，右键可以打开菜单。"),
         ]
-        return [
+        pages = [
             Page("声音", "waveform", "Blue", sound),
             Page("翻译", "globe", "Indigo", translation),
             Page("字幕", "textformat.size", "Orange", subtitles),
             Page("关于", "info.circle", "Gray", about),
         ]
+        return [_localized_page(page) for page in pages]
+
+    def _claude_model_options(self):
+        models = self.state.current.get("claude_models") or []
+        recommended = default_model(models)
+        options = [
+            (tr("{name}（推荐）", name=m["name"]) if m["id"] == recommended else m["name"], m["id"])
+            for m in models
+        ]
+        selected = self.state.current.get("claude_model")
+        if selected not in [value for _, value in options]:
+            options.insert(0, (selected, selected))  # until the service has said what there is
+        return options
+
+    def _current_model(self):
+        selected = self.state.current.get("claude_model")
+        models = self.state.current.get("claude_models") or []
+        return next((m for m in models if m["id"] == selected), None)
+
+    def _current_thinking(self):
+        return effective_thinking(self._current_model() or {}, self.state.current.get("thinking"))
+
+    def _thinking_options(self):
+        """Only what the selected model can do, so nothing on offer fails when chosen."""
+        model = self._current_model()
+        if not model:
+            return []
+        efforts = model.get("efforts") or []
+        if model.get("thinking_off"):
+            options = [(tr("关闭（推荐）"), THINKING_OFF)]
+            recommended = None
+        else:
+            options, recommended = [], efforts[0] if efforts else None
+        for level in efforts:
+            label = tr(EFFORT_LABELS[level])  # the same words as for other services
+            options.append((tr("{name}（推荐）", name=label) if level == recommended else label, level))
+        return options
+
+    def _claude_menu(self, choices, enabled):
+        items = [
+            choices(
+                "翻译模型", self._claude_model_options(), self.state.current.get("claude_model"),
+                lambda v: self.choose_runtime("claude_model", v), enabled,
+            )
+        ]
+        thinking = self._thinking_options()
+        if len(thinking) > 1:
+            items.append(choices(
+                "思考强度", thinking, self._current_thinking(),
+                lambda v: self.choose_runtime("thinking", v), enabled,
+            ))
+        return items
 
     def _key_field(self, name, variable, placeholder):
         if os.environ.get(variable):
-            placeholder = f"已从环境变量 {variable} 读取"
+            placeholder = tr("已从环境变量 {variable} 读取", variable=variable)
         return Field(
             "API Key", self.api_keys.get(name, ""),
             lambda v: self.choose_api_key(name, v), placeholder, secret=True,
@@ -310,9 +426,20 @@ class SubtitleController:
         key = key.strip()
         if self.api_keys.get(name, "") == key:
             return
+        try:
+            save_api_key(name, key)
+        except KeyStoreError as e:
+            self.state.set_notice(str(e), seconds=NOTICE_SECONDS)
+            self.state.set_current("service_status", str(e))
+            return
         self.api_keys[name] = key
-        save_api_key(name, key, self.credentials_path())
-        self.state.send("service", {})
+        self.state.send("api_key_changed", None)
+
+    def choose_ui_language(self, choice):
+        self.settings["ui_language"] = choice
+        set_language(choice)
+        self.apply_language()
+        self.save()
 
     def choose_runtime(self, key, value):
         self.settings[key] = value
@@ -334,4 +461,8 @@ class SubtitleController:
     def save(self):
         # A model that failed to load must not be the one tried at the next start.
         size = self.state.current.get("asr_size") or self.settings["asr_size"]
-        save_settings({**self.settings, "asr_size": size, "frame": list(self.frame_tuple())}, self.settings_path)
+        models = self.state.current.get("claude_models") or self.settings["claude_models"]
+        save_settings(
+            {**self.settings, "asr_size": size, "claude_models": models, "frame": list(self.frame_tuple())},
+            self.settings_path,
+        )

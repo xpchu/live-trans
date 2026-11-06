@@ -1,5 +1,6 @@
 anthropic==2.6.0
 openai==3.46.0
+keyring==25.7.0
 numpy==2.5.4
 onnxruntime==1.31.1
 pytest==9.2.0

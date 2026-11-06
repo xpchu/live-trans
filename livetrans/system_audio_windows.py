@@ -2,6 +2,7 @@
 import numpy as np
 
 from .audio import SAMPLE_RATE, AudioError
+from .i18n import tr
 
 
 class Converter:
@@ -55,7 +56,7 @@ class SystemAudio:
         except (OSError, LookupError) as e:
             self.pyaudio.terminate()
             self.pyaudio = None
-            raise AudioError(f"无法采集电脑声音：{e}") from e
+            raise AudioError(tr("无法采集电脑声音：{error}", error=e)) from e
 
     def stop(self):
         if self.stream:

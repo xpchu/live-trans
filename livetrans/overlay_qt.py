@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .i18n import tr
 from .settings import SETTINGS_PATH
 from .settings_qt import SettingsWindow
 from .window_model import (
@@ -50,6 +51,7 @@ from .window_model import (
     SOURCE_SIZE_RATIO,
     TEXT_COLORS,
     TOP,
+    PAGE_TRANSLATION,
     Header,
     Separator,
     Status,
@@ -248,6 +250,10 @@ class SubtitleWindow(SubtitleController):
             self.settings_window = SettingsWindow(self)
         self.settings_window.show_page(page)
 
+    def apply_language(self):
+        if self.settings_window:
+            self.settings_window.apply_language()
+
     def open_url(self, url):
         QDesktopServices.openUrl(QUrl(url))
 
@@ -363,12 +369,12 @@ def run_overlay(state, shutdown_timeout, exit_now):
                 timer.stop()  # the message box below keeps events running
                 if state.error:
                     # With no terminal, this may be the only place the reason shows up.
-                    QMessageBox.critical(None, "字幕已停止", state.error)
+                    QMessageBox.critical(None, tr("字幕已停止"), state.error)
                 exit_now()
             return
         if state.wants_settings:
             state.wants_settings = False
-            window.open_settings("翻译")
+            window.open_settings(PAGE_TRANSLATION)
         entries, live_source, live_translation, version = state.snapshot()
         if version != shown_version[0]:
             shown_version[0] = version

@@ -53,7 +53,7 @@ if MAC:
             "CFBundleShortVersionString": VERSION,
             "LSMinimumSystemVersion": "14.0",
             "NSHighResolutionCapable": True,
-            "NSMicrophoneUsageDescription": "识别麦克风里的语音，生成字幕。",
-            "NSAudioCaptureUsageDescription": "识别电脑播放的声音，生成字幕。",
+            "NSMicrophoneUsageDescription": "识别麦克风里的语音，生成字幕。Recognizes speech from the microphone to make subtitles.",
+            "NSAudioCaptureUsageDescription": "识别电脑播放的声音，生成字幕。Recognizes audio played on this computer to make subtitles.",
         },
     )

@@ -1,4 +1,9 @@
 import pytest
+from livetrans.translation_providers import (
+    default_model,
+    describe_model,
+    thinking_request,
+)
 from livetrans.__main__ import State
 from types import SimpleNamespace
 
@@ -40,10 +45,21 @@ def test_empty_translation_is_not_remembered():
 REAL_RUN = Translator._run
 
 
+MODELS = {
+    "claude-haiku-5-5": {"id": "claude-haiku-5-5", "efforts": ["low", "high"], "thinking_off": "disabled", "adaptive": True},
+    "claude-sonnet-5-5": {"id": "claude-sonnet-5-5", "efforts": ["low", "high"], "thinking_off": "between_tools", "adaptive": True},
+    "claude-opus-5-5": {"id": "claude-opus-5-5", "efforts": ["low", "high"], "thinking_off": None, "adaptive": True},
+    "old-no-effort": {"id": "old-no-effort", "efforts": [], "thinking_off": "disabled", "adaptive": False},
+    "old-no-adaptive": {"id": "old-no-adaptive", "efforts": ["low"], "thinking_off": "disabled", "adaptive": False},
+}
+
+
 def _idle_translator(monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
     monkeypatch.setattr(Translator, "_run", lambda self: None)
-    return Translator(ClaudeProvider("claude-haiku-5-5"), "简体中文", State())
+    provider = ClaudeProvider("claude-haiku-5-5")
+    provider.described.update(MODELS)
+    return Translator(provider, "简体中文", State())
 
 
 def test_short_partial_is_not_translated(monkeypatch):
@@ -136,14 +152,65 @@ def test_changing_target_clears_history_and_changes_prompt(monkeypatch):
 
 def test_changing_model_keeps_history_and_updates_request(monkeypatch):
     translator = _idle_translator(monkeypatch)
-    assert translator.provider.request["thinking"] == {"type": "disabled"}
+    assert translator.provider._request()["thinking"] == {"type": "disabled"}
+    assert "fallbacks" not in translator.provider._request()
     translator.history.append(("a", "甲"))
     translator.configure(model="claude-sonnet-5-5")
     translator._apply_config()
     assert translator.history == [("a", "甲")]
-    assert translator.provider.request["model"] == "claude-sonnet-5-5"
-    assert "thinking" not in translator.provider.request
-    assert translator.provider.request["fallbacks"] == "default"
+    assert translator.provider._request()["model"] == "claude-sonnet-5-5"
+    assert translator.provider._request()["thinking"] == {"type": "between_tools"}
+    assert translator.provider._request()["fallbacks"] == "default"
+
+
+def test_changing_thinking_applies_to_the_next_request(monkeypatch):
+    translator = _idle_translator(monkeypatch)
+    translator.configure(thinking="high")
+    translator._apply_config()
+    request = translator.provider._request()
+    assert request["thinking"] == {"type": "adaptive"}
+    assert request["output_config"] == {"effort": "high"}
+
+
+@pytest.mark.parametrize("name, choice, expected", [
+    ("claude-haiku-5-5", "off", {"thinking": {"type": "disabled"}, "output_config": {"effort": "low"}}),
+    ("claude-sonnet-5-5", "off", {"thinking": {"type": "between_tools"}, "output_config": {"effort": "low"}}),
+    # Cannot turn thinking off, so the least thinking it can do, and no field it would reject.
+    ("claude-opus-5-5", "off", {"thinking": {"type": "adaptive"}, "output_config": {"effort": "low"}}),
+    ("claude-opus-5-5", "high", {"thinking": {"type": "adaptive"}, "output_config": {"effort": "high"}}),
+    # A level saved for another model that this one lacks.
+    ("claude-opus-5-5", "max", {"thinking": {"type": "adaptive"}, "output_config": {"effort": "low"}}),
+    ("old-no-effort", "high", {"thinking": {"type": "disabled"}}),
+    ("old-no-adaptive", "low", {"output_config": {"effort": "low"}}),
+])
+def test_requests_fit_what_each_model_can_do(name, choice, expected):
+    assert thinking_request(MODELS[name], choice) == expected
+
+
+def test_describe_model_reads_the_capabilities():
+    capabilities = {
+        "effort": {"low": {"supported": True}, "max": {"supported": False}, "high": {"supported": True}},
+        "thinking": {"types": {
+            "disabled": {"supported": False}, "between_tools": {"supported": True}, "adaptive": {"supported": True},
+        }},
+    }
+    model = SimpleNamespace(
+        id="m", display_name="M", model_dump=lambda mode: {"capabilities": capabilities}
+    )
+    assert describe_model(model) == {
+        "id": "m", "name": "M", "efforts": ["low", "high"], "thinking_off": "between_tools", "adaptive": True,
+    }
+
+
+def test_describe_model_without_capabilities_sends_nothing_special():
+    model = SimpleNamespace(id="m", display_name="M", model_dump=lambda mode: {})
+    assert thinking_request(describe_model(model), "off") == {}
+
+
+def test_default_model_prefers_the_newest_haiku():
+    assert default_model([{"id": "claude-opus-9"}, {"id": "claude-haiku-9"}, {"id": "claude-haiku-8"}]) == "claude-haiku-9"
+    assert default_model([{"id": "claude-opus-9"}]) == "claude-opus-9"
+    assert default_model([]) is None
 
 
 def test_transcript_for_copying():
@@ -190,6 +257,6 @@ def test_is_configured_knows_what_each_service_needs():
 def test_make_provider_reports_a_missing_model_when_used():
     from livetrans.translation_providers import TranslationFailed, make_provider
 
-    provider = make_provider({"provider": "openai", "openai_model": "", "openai_base_url": ""}, "low", {})
+    provider = make_provider({"provider": "openai", "openai_model": "", "openai_base_url": ""}, {})
     with pytest.raises(TranslationFailed, match="模型名"):
         provider.translate("", "", [], True, lambda: False)

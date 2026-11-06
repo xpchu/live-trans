@@ -20,6 +20,15 @@ def server(script):
         def log_message(self, *_):
             pass
 
+        def do_GET(self):
+            body = {"object": "list", "data": [
+                {"id": name, "object": "model", "created": 0, "owned_by": "x"} for name in ("a", "b")
+            ]}
+            self.send_response(200)
+            self.send_header("content-type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps(body).encode())
+
         def do_POST(self):
             request = json.loads(self.rfile.read(int(self.headers["content-length"])))
             requests.append((self.path, self.headers.get("authorization"), request))
@@ -28,7 +37,9 @@ def server(script):
             if status != 200:
                 self.send_header("content-type", "application/json")
                 self.end_headers()
-                self.wfile.write(b'{"error": {"message": "nope"}}')
+                # A script can give the error message in place of the chunks.
+                message = chunks if isinstance(chunks, str) else "nope"
+                self.wfile.write(json.dumps({"error": {"message": message}}).encode())
                 return
             self.send_header("content-type", "text/event-stream")
             self.end_headers()
@@ -117,3 +128,59 @@ def test_official_service_needs_a_key(monkeypatch):
     monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
     with pytest.raises(TranslationFailed, match="API Key"):
         OpenAIProvider("gpt")
+
+
+OK = (200, [("译文", None), (None, "stop")])
+
+
+def test_thinking_off_asks_for_no_reasoning(provider_for):
+    provider, requests = provider_for(lambda _: OK)
+    translate(provider)
+    assert requests[-1][2]["reasoning_effort"] == "none"
+
+
+def test_thinking_level_is_passed_on(provider_for):
+    provider, requests = provider_for(lambda _: OK)
+    provider.set_thinking("high")
+    translate(provider)
+    assert requests[-1][2]["reasoning_effort"] == "high"
+
+
+def test_service_default_sends_no_reasoning_field(provider_for):
+    provider, requests = provider_for(lambda _: OK)
+    provider.set_thinking("default")
+    translate(provider)
+    assert "reasoning_effort" not in requests[-1][2]
+
+
+def test_model_refusing_the_level_still_translates_and_is_not_asked_again(provider_for):
+    def script(request):
+        if "reasoning_effort" in request:
+            return 400, "Unsupported parameter: reasoning_effort"
+        return OK
+
+    provider, requests = provider_for(script)
+    assert translate(provider) == "译文"
+    assert provider.no_reasoning == {"test-model"}
+    assert translate(provider) == "译文"
+    assert ["reasoning_effort" in r[2] for r in requests] == [True, False, False]
+
+
+def test_other_bad_requests_are_not_retried(provider_for):
+    provider, requests = provider_for(lambda _: (400, "messages too long"))
+    with pytest.raises(TranslationFailed, match="messages too long"):
+        translate(provider)
+    assert len(requests) == 1
+
+
+def test_deepseek_turns_thinking_off_its_own_way(monkeypatch):
+    provider = OpenAIProvider("deepseek-flash", "https://api.deepseek.com/v1", "key")
+    assert provider._reasoning_fields() == {"extra_body": {"thinking": {"type": "disabled"}}}
+    provider.set_thinking("high")
+    assert provider._reasoning_fields() == {"reasoning_effort": "high"}
+
+
+def test_models_are_listed(provider_for):
+    provider, _ = provider_for(lambda _: OK)
+    assert [m["id"] for m in provider.list_models()] == ["a", "b"]
+
