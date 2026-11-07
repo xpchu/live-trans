@@ -101,6 +101,7 @@ class LlamaBackend:
             "--parallel", "1",  # one request at a time; more slots only use more memory
             "--ctx-size", "4096",  # enough for MAX_WINDOW_SECONDS of audio plus its text
             "--ubatch-size", "4096",  # long clips crash with a smaller audio batch
+            "--cache-ram", "0",  # clips rarely repeat, so the default cache only fills 8 GB of memory
             "--no-webui",
         ]
         with open(self.log_path, "w", encoding="utf-8") as log:

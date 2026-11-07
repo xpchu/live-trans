@@ -1,6 +1,7 @@
 import numpy as np
 
 from livetrans.asr_llama import (
+    LlamaBackend,
     MAX_WINDOW_SECONDS,
     LlamaUtterance,
     agreed_prefix,
@@ -96,3 +97,24 @@ def test_slow_recognizer_decodes_less_often():
     u = LlamaUtterance(FakeRecognizer("a"), "en", 1.0, clock=lambda: next(times))
     u.feed(block(1))
     assert u.next_decode_at == SAMPLE_RATE + 2 * 3 * SAMPLE_RATE
+
+
+def test_server_starts_without_the_prompt_cache(monkeypatch, tmp_path):
+    commands = []
+
+    class FakeProcess:
+        def poll(self):
+            return None
+
+    def fake_popen(command, **kwargs):
+        commands.append(command)
+        return FakeProcess()
+
+    monkeypatch.setattr("livetrans.asr_llama.subprocess.Popen", fake_popen)
+    monkeypatch.setattr("livetrans.asr_llama.tempfile.gettempdir", lambda: str(tmp_path))
+    monkeypatch.setattr("livetrans.asr_llama.LlamaBackend._wait_until_ready", lambda self: None)
+
+    LlamaBackend("some/model", "llama-server")
+
+    arguments = commands[0]
+    assert arguments[arguments.index("--cache-ram") + 1] == "0"
