@@ -6,15 +6,17 @@ resize it, scroll back through the history, and right-click for the menu.
 import signal
 import time
 
-from PySide6.QtCore import QRect, Qt, QTimer, QUrl
+from PySide6.QtCore import QPointF, QRect, Qt, QTimer, QUrl
 from PySide6.QtGui import (
     QColor,
     QDesktopServices,
     QFont,
     QFontMetrics,
     QGuiApplication,
+    QIcon,
     QPainter,
     QPen,
+    QPixmap,
     QTextBlockFormat,
     QTextCharFormat,
     QTextCursor,
@@ -25,6 +27,7 @@ from PySide6.QtWidgets import (
     QGraphicsDropShadowEffect,
     QMenu,
     QMessageBox,
+    QSystemTrayIcon,
     QTextEdit,
     QWidget,
 )
@@ -33,6 +36,14 @@ from .i18n import tr
 from .settings import SETTINGS_PATH
 from .settings_qt import SettingsWindow
 from .window_model import (
+    CLOSE_BUTTON_RIGHT,
+    CLOSE_BUTTON_SIZE,
+    CLOSE_BUTTON_TOP,
+    CLOSE_FILL_ALPHA,
+    CLOSE_FILL_ALPHA_HOVER,
+    CLOSE_FILL_GREY,
+    CLOSE_MARK_SIZE,
+    CLOSE_MARK_WIDTH,
     BOTTOM,
     BOTTOM_MARGIN,
     CORNER_RADIUS,
@@ -67,7 +78,6 @@ RESIZE_CURSORS = {
     BOTTOM: Qt.SizeVerCursor,
     TOP | LEFT: Qt.SizeFDiagCursor,
     BOTTOM | RIGHT: Qt.SizeFDiagCursor,
-    TOP | RIGHT: Qt.SizeBDiagCursor,
     BOTTOM | LEFT: Qt.SizeBDiagCursor,
 }
 
@@ -95,6 +105,60 @@ class ResizeHandle(QWidget):
     def mouseMoveEvent(self, event):
         moved = event.globalPosition() - self.start_mouse
         self.controller.resize_from(self.start_frame, moved.x(), moved.y(), self.edges)
+
+
+class CloseButton(QWidget):
+    """The cross in the top corner, which closes the subtitles but not the app."""
+
+    def __init__(self, parent, controller):
+        super().__init__(parent)
+        self.controller = controller
+        self.hovered = False
+
+    def enterEvent(self, _event):
+        self.hovered = True
+        self.update()
+
+    def leaveEvent(self, _event):
+        self.hovered = False
+        self.update()
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(Qt.NoPen)
+        alpha = CLOSE_FILL_ALPHA_HOVER if self.hovered else CLOSE_FILL_ALPHA
+        painter.setBrush(QColor.fromRgbF(CLOSE_FILL_GREY, CLOSE_FILL_GREY, CLOSE_FILL_GREY, alpha))
+        painter.drawEllipse(self.rect())
+        pen = QPen(Qt.white, CLOSE_MARK_WIDTH)
+        pen.setCapStyle(Qt.RoundCap)
+        painter.setPen(pen)
+        middle_x, middle_y, arm = self.width() / 2, self.height() / 2, CLOSE_MARK_SIZE / 2
+        painter.drawLine(QPointF(middle_x - arm, middle_y - arm), QPointF(middle_x + arm, middle_y + arm))
+        painter.drawLine(QPointF(middle_x - arm, middle_y + arm), QPointF(middle_x + arm, middle_y - arm))
+
+    def mousePressEvent(self, _event):
+        pass  # keeps the press from moving the window
+
+    def mouseReleaseEvent(self, event):
+        if self.rect().contains(event.position().toPoint()):
+            self.controller.choose_translate(False)
+
+
+def tray_pixmap():
+    """Drawn rather than loaded, so the icon, the only way back to the subtitles, cannot be missing."""
+    pixmap = QPixmap(64, 64)
+    pixmap.fill(Qt.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.Antialiasing)
+    painter.setPen(Qt.NoPen)
+    painter.setBrush(QColor("#1A6BE8"))
+    painter.drawRoundedRect(0, 0, 64, 64, 14, 14)
+    painter.setBrush(Qt.white)
+    painter.drawRoundedRect(10, 34, 44, 9, 4, 4)
+    painter.drawRoundedRect(18, 48, 28, 7, 3, 3)
+    painter.end()
+    return pixmap
 
 
 class Surface(QWidget):
@@ -149,6 +213,12 @@ class Surface(QWidget):
     def contextMenuEvent(self, event):
         self.controller.show_menu(event.globalPos())
 
+    def enterEvent(self, _event):
+        self.controller.close_button.show()
+
+    def leaveEvent(self, _event):
+        self.controller.close_button.hide()
+
     def resizeEvent(self, _event):
         self.controller.layout()
 
@@ -178,6 +248,9 @@ class SubtitleWindow(SubtitleController):
         self.handles = [
             ResizeHandle(self.surface, self, edges) for edges in RESIZE_CURSORS
         ]
+        self.close_button = CloseButton(self.surface, self)
+        self.close_button.hide()
+        self.tray = None
         self.apply_appearance()
         self.surface.setGeometry(*self._initial_frame())
         self.layout()
@@ -212,13 +285,16 @@ class SubtitleWindow(SubtitleController):
             LEFT: (0, corner, edge, long_y),
             RIGHT: (width - edge, corner, edge, long_y),
             TOP | LEFT: (0, 0, corner, corner),
-            TOP | RIGHT: (width - corner, 0, corner, corner),
             BOTTOM | LEFT: (0, height - corner, corner, corner),
             BOTTOM | RIGHT: (width - corner, height - corner, corner, corner),
         }
         for handle in self.handles:
             handle.setGeometry(*places[handle.edges])
             handle.raise_()
+        self.close_button.setGeometry(
+            width - CLOSE_BUTTON_RIGHT - CLOSE_BUTTON_SIZE, CLOSE_BUTTON_TOP, CLOSE_BUTTON_SIZE, CLOSE_BUTTON_SIZE
+        )
+        self.close_button.raise_()
 
     def show_menu(self, position):
         self._render_menu(self.menu_model()).exec(position)
@@ -244,6 +320,36 @@ class SubtitleWindow(SubtitleController):
                 action.setEnabled(item.enabled)
                 action.triggered.connect(lambda _checked=False, run=item.callback: run())
         return menu
+
+    def set_window_visible(self, visible):
+        self.surface.setVisible(visible)
+        if not visible:
+            self.close_button.hide()  # the mouse leaving a closed window goes unreported
+        if visible:
+            if self.tray:
+                self.tray.hide()
+        elif QSystemTrayIcon.isSystemTrayAvailable():
+            self._show_tray()
+        else:
+            self.open_settings()  # the way back when there is nowhere to put an icon
+
+    def _show_tray(self):
+        """This window has no taskbar button, so closed subtitles come back from here."""
+        if self.tray is None:
+            self.tray = QSystemTrayIcon(QIcon(tray_pixmap()))
+            self.tray.setToolTip("LiveTrans")
+            self.tray.activated.connect(self._tray_activated)
+            self.tray_menu = QMenu()
+            self.tray.setContextMenu(self.tray_menu)
+        self.tray_menu.clear()
+        self.tray_menu.addAction(tr("显示字幕"), lambda: self.choose_translate(True))
+        self.tray_menu.addAction(tr("退出"), self.state.done.set)
+        self.tray.show()
+        self.tray.showMessage("LiveTrans", tr("字幕已关闭，识别已暂停。点这个图标可以重新打开。"))
+
+    def _tray_activated(self, reason):
+        if reason in (QSystemTrayIcon.Trigger, QSystemTrayIcon.DoubleClick):
+            self.choose_translate(True)
 
     def open_settings(self, page=None):
         if self.settings_window is None:
@@ -335,9 +441,8 @@ class SubtitleWindow(SubtitleController):
         gap = self.settings["font_size"] * ENTRY_SPACING_RATIO
         grey = QColor.fromRgbF(0.8, 0.8, 0.8)
         show_source = self.showing_source()
-        for source, translation in [(e["source"], e["translation"]) for e in entries] + [
-            (live_source, live_translation)
-        ]:
+        rows = self.display_rows(entries, self.text.viewport().width())
+        for source, translation in rows + [(live_source, live_translation)]:
             if show_source:
                 add(source, self.source_font, grey, gap)
             add(translation, self.translation_font, self.text_color, 0 if show_source else gap)
@@ -355,7 +460,7 @@ def run_overlay(state, shutdown_timeout, exit_now):
     # Closing the settings must not end the app while the subtitles are still up.
     app.setQuitOnLastWindowClosed(False)
     window = SubtitleWindow(state)
-    window.surface.show()
+    window.set_window_visible(not window.subtitles_closed())
     shown_version = [None]
     closed_at = [None]
 
@@ -365,6 +470,8 @@ def run_overlay(state, shutdown_timeout, exit_now):
                 closed_at[0] = time.monotonic()
                 window.save()
                 window.surface.hide()
+                if window.tray:
+                    window.tray.hide()
             if state.stopped.is_set() or time.monotonic() - closed_at[0] > shutdown_timeout:
                 timer.stop()  # the message box below keeps events running
                 if state.error:

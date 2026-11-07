@@ -79,13 +79,16 @@ The subtitle window keeps a history (the latest 500 entries) that you can scroll
 Using the subtitle window:
 
 - **Move:** Drag the strip at the top with the short bar.
-- **Resize:** Drag any edge or corner. The bottom right corner has an arc mark. The minimum height is one line of translation.
+- **Resize:** Drag any edge or corner except the top right, where the × is. The bottom right corner has an arc mark. The minimum height is one line of translation.
+- **Close:** The × that appears in the top right corner when the mouse is over the subtitles turns off "Translate Subtitles", which closes the subtitles and pauses listening without quitting. To bring them back, turn the switch on in the settings window, click the Dock icon on a Mac, or click the tray icon on Windows; listening then resumes. If the app was quit like this, it starts with the settings window.
 - **Settings window:** "Settings…" in the right-click menu, or on a Mac the Dock icon. Options for sound, translation and subtitles are here, and this is where API keys and the translation service are entered.
 - **Right-click menu:**
   - Listen to: microphone, computer audio, microphone device, recognition model, pause/resume
   - Translation: on/off, translate while speaking, source language, target language, translation model, thinking effort
   - Subtitles: show original text, opacity, text size, color, clear, copy all subtitles, reset position and size
   - Interface language: Simplified Chinese by default, or English, or the same as the system. It changes immediately. Some terminal output stays in Chinese.
+
+Short neighbouring sentences share a line, as long as it stays under about 20 Chinese or 40 Latin characters and fits the window.
 
 Finalized subtitles are sent to the translation service as context. When they reach 50 sentences, the oldest 80% are dropped, which lets prompt caching hit. Changing the target language clears this context.
 

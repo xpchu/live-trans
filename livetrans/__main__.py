@@ -417,9 +417,10 @@ class Pipeline:
             self.translator.configure(thinking=value)
             self.state.set_current(name, value)
         elif name == "translate":
+            # First, so that the sentence cut short here is not sent off once it is turned off.
+            self.state.set_current(name, value)
             self._finish_utterance()
             self.state.set_live_translation("")
-            self.state.set_current(name, value)
         elif name == "live_translate":
             self.translator.update_partial("")
             self.state.set_live_translation("")
@@ -546,6 +547,10 @@ def main():
 
         # First run of the app: ask for what it needs rather than failing later.
         state.wants_settings = not is_configured(state.current, load_api_keys())
+    elif state.can_translate and state.interactive and not args.file:
+        # Closed at the last quit. Without the subtitles, the settings show the app did start.
+        state.current["paused"] = True
+        state.wants_settings = True
     if not args.file:
         sources = [tr(name) for name, on in (("麦克风", args.mic), ("电脑声音", args.system_audio)) if on]
         print(f"{tr('听什么')}: {' + '.join(sources) or '-'}", file=sys.stderr)

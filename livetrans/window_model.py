@@ -1,7 +1,8 @@
-"""What the Mac and Qt windows have in common: settings, the menu, the settings pages,
-resizing rules."""
+"""What the Mac and Qt windows have in common: settings, the menu, the settings pages, how
+subtitles are laid out, resizing rules."""
 import os
 import sys
+import unicodedata
 from collections import namedtuple
 
 from .audio import input_devices
@@ -28,11 +29,21 @@ CORNER_RADIUS = 14
 MIN_WIDTH = 320
 EDGE_THICKNESS = 6
 CORNER_SIZE = 24
+# A round button like the one on a macOS notification, there only while the mouse is on the window.
+CLOSE_BUTTON_SIZE = 16
+CLOSE_BUTTON_TOP = 4
+CLOSE_BUTTON_RIGHT = 8
+CLOSE_MARK_SIZE = 6
+CLOSE_MARK_WIDTH = 1.4
+CLOSE_FILL_GREY = 0.5  # readable over both the dark window and whatever shows through it
+CLOSE_FILL_ALPHA = 0.55
+CLOSE_FILL_ALPHA_HOVER = 0.85
 GRIP_INSET = 4
 GRIP_WIDTH = 3
 ENTRY_SPACING_RATIO = 0.5  # gap between subtitles, relative to the font size
 SOURCE_SIZE_RATIO = 0.55
 FOLLOW_TOLERANCE = 24  # within this distance of the end still counts as following
+SHORT_LINE_COLUMNS = 40  # short sentences share a line up to this length; a CJK character is 2 columns
 
 TEXT_COLORS = {
     "white": (1.0, 1.0, 1.0),
@@ -111,6 +122,51 @@ def page_layout(page):
     ]
 
 
+def _columns(text):
+    return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in text)
+
+
+def _fits(first, second, limit):
+    return _columns(first) + 1 + _columns(second) <= limit
+
+
+def _joined(first, second):
+    """Chinese and Japanese run on without a space; other languages need one."""
+    return first + ("" if unicodedata.east_asian_width(first[-1]) in "WF" else " ") + second
+
+
+def _merged_lines(text, limit):
+    lines = []
+    for line in text.splitlines():
+        if lines and _fits(lines[-1], line, limit):
+            lines[-1] = _joined(lines[-1], line)
+        else:
+            lines.append(line)
+    return "\n".join(lines)
+
+
+def merge_short_rows(rows, limit, translating=True, show_source=True):
+    """Put short neighbouring sentences of (source, translation) rows on one line, as long as
+    what is on screen still fits. While translating, a sentence waits for its translation
+    before it joins another, so that the lines do not jump around when it arrives."""
+    merged = []
+    for source, translation in rows:
+        translation = _merged_lines(translation, limit)
+        if merged:
+            last_source, last_translation = merged[-1]
+            sources_fit = not show_source or _fits(last_source, source, limit)
+            if translating and last_translation and translation:
+                translations_fit = _fits(last_translation.splitlines()[-1], translation.splitlines()[0], limit)
+            else:
+                translations_fit = not translating
+            if sources_fit and translations_fit:
+                text = f"{last_translation}\n{translation}".strip()
+                merged[-1] = (_joined(last_source, source), _merged_lines(text, limit))
+                continue
+        merged.append((source, translation))
+    return merged
+
+
 def resized_frame(frame, dx, dy, edges, min_width, min_height):
     """Frame (x, y, width, height) after dragging `edges` by (dx, dy), keeping the
     opposite edges fixed. y points up, as in AppKit."""
@@ -132,7 +188,7 @@ def resized_frame(frame, dx, dy, edges, min_width, min_height):
 
 class SubtitleController:
     """A window implements frame_tuple, copy_text, reset_frame, apply_appearance,
-    apply_language, open_settings and open_url."""
+    apply_language, open_settings, open_url and set_window_visible."""
 
     def __init__(self, state, settings_path):
         self.state = state
@@ -141,6 +197,7 @@ class SubtitleController:
         self.content = ([], "", "")
         self.api_keys = load_api_keys()
         self.devices = None  # names of the microphones, read when a window needs them
+        self.paused_by_closing = bool(state.current.get("paused"))  # nothing else pauses at the start
 
     def status_text(self):
         current = self.state.current
@@ -200,7 +257,7 @@ class SubtitleController:
                 lambda: self.state.send("paused", not current.get("paused")),
             ),
             Header("翻译"),
-            toggle("翻译字幕", "translate", self.state.can_translate),
+            Action("翻译字幕", lambda: self.choose_translate(not current.get("translate")), bool(current.get("translate")), self.state.can_translate),
             toggle("边说边翻译", "live_translate", translating),
             runtime("源语言", "language"),
             runtime("翻译成", "target", translating),
@@ -311,7 +368,7 @@ class SubtitleController:
             service_rows.append(Info("结果", current["service_status"]))
         translation = [
             Group("翻译", [
-                toggle("翻译字幕", "translate", can_translate),
+                Toggle("翻译字幕", bool(current.get("translate")), self.choose_translate, can_translate),
                 toggle("边说边翻译", "live_translate", translating),
                 runtime("源语言", "language"),
                 runtime("翻译成", "target", translating),
@@ -451,11 +508,37 @@ class SubtitleController:
         self.apply_appearance()
         self.save()
 
+    def subtitles_closed(self):
+        return self.state.can_translate and not self.settings["translate"]
+
+    def choose_translate(self, on):
+        """Translated subtitles are what this window is for, so the switch, the cross on the
+        window and the window itself are one thing. Closed, it also stops listening: nobody is
+        reading the result."""
+        self.choose_runtime("translate", on)
+        self.set_window_visible(on)
+        if not on and not self.state.current.get("paused"):
+            self.paused_by_closing = True
+            self.state.send("paused", True)
+        elif on and self.paused_by_closing:
+            self.paused_by_closing = False
+            self.state.send("paused", False)
+
     def toggle_source(self):
         self.choose_appearance("show_source", not self.settings["show_source"])
 
+    def display_rows(self, entries, text_width):
+        """The (source, translation) rows to show for `entries` in text this many points wide."""
+        fits_window = int(text_width / (self.settings["font_size"] / 2))
+        return merge_short_rows(
+            [(entry["source"], entry["translation"]) for entry in entries],
+            min(SHORT_LINE_COLUMNS, fits_window),
+            bool(self.state.current.get("translate")),
+            self.showing_source(),
+        )
+
     def showing_source(self):
-        # With translation off, the source is all there is to show.
+        # Without translation, the source is all there is to show.
         return self.settings["show_source"] or not self.state.current.get("translate")
 
     def save(self):

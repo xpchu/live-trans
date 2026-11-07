@@ -2,7 +2,7 @@ from livetrans.__main__ import State
 from livetrans.i18n import set_language
 from livetrans.key_store import KeyStoreError
 from livetrans.settings import load_settings
-from livetrans.window_model import Slider, Action, Header, Separator, Status, SubtitleController, Submenu, page_layout
+from livetrans.window_model import Slider, Action, Header, Separator, Status, SubtitleController, Submenu, merge_short_rows, page_layout
 
 
 class FakeWindow(SubtitleController):
@@ -92,6 +92,42 @@ def test_source_is_shown_anyway_when_translation_is_off(tmp_path):
     w = window(tmp_path, translate=False)
     w.settings["show_source"] = False
     assert w.showing_source() is True
+
+
+def test_translate_switch_closes_and_reopens_the_subtitles(tmp_path):
+    w = window(tmp_path)
+    shown = []
+    w.set_window_visible = shown.append
+    w.choose_translate(False)
+    assert shown == [False] and w.subtitles_closed() is True
+    assert [w.state.commands.get_nowait() for _ in range(2)] == [("translate", False), ("paused", True)]
+    w.choose_translate(True)
+    assert shown == [False, True] and w.subtitles_closed() is False
+    assert [w.state.commands.get_nowait() for _ in range(2)] == [("translate", True), ("paused", False)]
+
+
+def test_reopening_stays_paused_if_it_was_paused_by_hand(tmp_path):
+    w = window(tmp_path)
+    w.state.current["paused"] = True
+    w.set_window_visible = lambda _visible: None
+    w.choose_translate(False)
+    w.choose_translate(True)
+    assert [w.state.commands.get_nowait() for _ in range(2)] == [("translate", False), ("translate", True)]
+    assert w.state.commands.empty()
+
+
+def test_subtitles_are_not_closed_when_started_without_translation(tmp_path):
+    w = window(tmp_path)
+    w.state.can_translate = False
+    w.settings["translate"] = False
+    assert w.subtitles_closed() is False
+
+
+def test_starting_with_subtitles_closed_resumes_when_opened(tmp_path):
+    w = window(tmp_path, paused=True, translate=False)
+    w.set_window_visible = lambda _visible: None
+    w.choose_translate(True)
+    assert [w.state.commands.get_nowait() for _ in range(2)] == [("translate", True), ("paused", False)]
 
 
 def test_claude_model_menu_is_disabled_for_other_providers(tmp_path):
@@ -292,3 +328,45 @@ def test_translation_choices_are_unavailable_when_started_without_translation(tm
     assert not row(w, "模型").enabled
     assert not row(w, "API Key").enabled
 
+
+def test_short_sentences_share_a_line():
+    rows = [("Yes.", "是的。"), ("Right.", "对。"), ("OK.", "好。")]
+    assert merge_short_rows(rows, 40) == [("Yes. Right. OK.", "是的。对。好。")]
+
+
+def test_long_sentences_keep_their_own_line():
+    long = "A sentence that is much too long to share a line."
+    rows = [("Yes.", "是的。"), (long, "很长的一句话"), ("OK.", "好。")]
+    assert merge_short_rows(rows, 40) == rows
+
+
+def test_merging_stops_when_either_language_would_not_fit():
+    rows = [("Yes.", "这是一句已经相当长的中文翻译。"), ("OK.", "这也是一句相当长的中文翻译。")]
+    assert merge_short_rows(rows, 40) == rows
+
+
+def test_short_lines_within_one_translation_are_merged():
+    assert merge_short_rows([("Yes. OK.", "是的。\n好。")], 40) == [("Yes. OK.", "是的。好。")]
+
+
+def test_sentence_still_being_translated_does_not_join_another():
+    rows = [("Yes.", "是的。"), ("OK.", "")]
+    assert merge_short_rows(rows, 40) == rows
+
+
+def test_sources_are_merged_when_nothing_is_being_translated():
+    assert merge_short_rows([("Yes.", ""), ("OK.", "")], 40, translating=False) == [("Yes. OK.", "")]
+
+
+def test_source_length_does_not_matter_when_it_is_hidden():
+    rows = [("A very long source sentence, far past the limit.", "是的。"), ("OK.", "好。")]
+    merged = merge_short_rows(rows, 40, show_source=False)
+    assert [translation for _, translation in merged] == ["是的。好。"]
+
+
+def test_narrow_window_limits_merging(tmp_path):
+    w = window(tmp_path)
+    w.settings["font_size"] = 28
+    entries = [{"source": "Yes.", "translation": "是的。"}, {"source": "OK.", "translation": "好。"}]
+    assert len(w.display_rows(entries, 1000)) == 1
+    assert len(w.display_rows(entries, 90)) == 2

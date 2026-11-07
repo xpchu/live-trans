@@ -165,6 +165,18 @@ class RecordingTranslator:
         pass
 
 
+def test_turning_translation_off_does_not_send_the_unfinished_sentence():
+    p = pipeline()
+    p.state.current["translate"] = True
+    submitted = []
+    p.translator = SimpleNamespace(submit=submitted.append, update_partial=lambda _: None)
+    p.segmenter.add("This sentence never gets to finish")
+    p._carry_out("translate", False)
+    assert submitted == []
+    assert p.state.current["translate"] is False
+    assert [e["source"] for e in p.state.entries] == ["This sentence never gets to finish"]
+
+
 def test_model_that_no_longer_exists_is_replaced():
     p = pipeline()
     p.translator = RecordingTranslator()

@@ -75,6 +75,8 @@ ENGLISH = {
     "暂停识别": "Pause",
     "翻译": "Translation",
     "翻译字幕": "Translate Subtitles",
+    "显示字幕": "Show Subtitles",
+    "字幕已关闭，识别已暂停。点这个图标可以重新打开。": "Subtitles are closed and listening is paused. Click this icon to open them again.",
     "边说边翻译": "Translate While Speaking",
     "源语言": "Source Language",
     "翻译成": "Translate To",

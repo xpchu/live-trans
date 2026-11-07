@@ -84,6 +84,14 @@ from .i18n import tr
 from .settings import SETTINGS_PATH
 from .settings_mac import SettingsWindow, install_app_menu
 from .window_model import (
+    CLOSE_BUTTON_RIGHT,
+    CLOSE_BUTTON_SIZE,
+    CLOSE_BUTTON_TOP,
+    CLOSE_FILL_ALPHA,
+    CLOSE_FILL_ALPHA_HOVER,
+    CLOSE_FILL_GREY,
+    CLOSE_MARK_SIZE,
+    CLOSE_MARK_WIDTH,
     BOTTOM,
     BOTTOM_MARGIN,
     CORNER_RADIUS,
@@ -119,7 +127,6 @@ RESIZE_CURSOR_POSITIONS = {
     BOTTOM | LEFT: NSCursorFrameResizePositionBottomLeft,
     BOTTOM | RIGHT: NSCursorFrameResizePositionBottomRight,
     TOP | LEFT: NSCursorFrameResizePositionTopLeft,
-    TOP | RIGHT: NSCursorFrameResizePositionTopRight,
 }
 
 
@@ -157,6 +164,12 @@ class Background(NSView):
 
     def menuForEvent_(self, _event):
         return self.controller.build_menu()
+
+    def mouseEntered_(self, _event):
+        self.controller.close_button.setHidden_(False)
+
+    def mouseExited_(self, _event):
+        self.controller.close_button.setHidden_(True)
 
 
 class SubtitleTextView(NSTextView):
@@ -238,10 +251,56 @@ class ResizeHandle(NSView):
         arc.stroke()
 
 
+class CloseButton(NSView):
+    """The cross in the top corner, which closes the subtitles but not the app."""
+
+    def mouseDownCanMoveWindow(self):
+        return False
+
+    def acceptsFirstMouse_(self, _event):
+        return True
+
+    def mouseDown_(self, _event):
+        pass  # keeps the press from moving the window
+
+    def mouseUp_(self, event):
+        if self.mouse_inRect_(self.convertPoint_fromView_(event.locationInWindow(), None), self.bounds()):
+            self.controller.choose_translate(False)
+
+    def mouseEntered_(self, _event):
+        self.hovered = True
+        self.setNeedsDisplay_(True)
+
+    def mouseExited_(self, _event):
+        self.hovered = False
+        self.setNeedsDisplay_(True)
+
+    def drawRect_(self, _rect):
+        alpha = CLOSE_FILL_ALPHA_HOVER if getattr(self, "hovered", False) else CLOSE_FILL_ALPHA
+        NSColor.colorWithCalibratedWhite_alpha_(CLOSE_FILL_GREY, alpha).set()
+        NSBezierPath.bezierPathWithOvalInRect_(self.bounds()).fill()
+        size = self.bounds().size
+        middle_x, middle_y = size.width / 2, size.height / 2
+        arm = CLOSE_MARK_SIZE / 2
+        cross = NSBezierPath.bezierPath()
+        cross.moveToPoint_((middle_x - arm, middle_y - arm))
+        cross.lineToPoint_((middle_x + arm, middle_y + arm))
+        cross.moveToPoint_((middle_x - arm, middle_y + arm))
+        cross.lineToPoint_((middle_x + arm, middle_y - arm))
+        cross.setLineWidth_(CLOSE_MARK_WIDTH)
+        cross.setLineCapStyle_(NSLineCapStyleRound)
+        NSColor.whiteColor().set()
+        cross.stroke()
+
+
 class AppDelegate(NSObject):
     def applicationShouldHandleReopen_hasVisibleWindows_(self, _app, _visible):
-        # Clicking the Dock icon, or opening the app again, shows the settings.
-        self.window.open_settings()
+        # Clicking the Dock icon, or opening the app again, brings back closed subtitles,
+        # and otherwise shows the settings.
+        if self.window.subtitles_closed():
+            self.window.choose_translate(True)
+        else:
+            self.window.open_settings()
         return True
 
     def applicationShouldTerminate_(self, _app):
@@ -317,6 +376,27 @@ class SubtitleWindow(SubtitleController):
         self.background.addSubview_(self.scroll)
 
         self._add_resize_handles(width, height)
+        self.close_button = CloseButton.alloc().initWithFrame_(
+            NSMakeRect(
+                width - CLOSE_BUTTON_RIGHT - CLOSE_BUTTON_SIZE,
+                height - CLOSE_BUTTON_TOP - CLOSE_BUTTON_SIZE,
+                CLOSE_BUTTON_SIZE,
+                CLOSE_BUTTON_SIZE,
+            )
+        )
+        self.close_button.setAutoresizingMask_(NSViewMinXMargin | NSViewMinYMargin)
+        self.close_button.setHidden_(True)
+        self.close_button.controller = self
+        self.background.addSubview_(self.close_button)
+        for view in (self.background, self.close_button):
+            view.addTrackingArea_(
+                NSTrackingArea.alloc().initWithRect_options_owner_userInfo_(
+                    view.bounds(),
+                    NSTrackingMouseEnteredAndExited | NSTrackingActiveAlways | NSTrackingInVisibleRect,
+                    view,
+                    None,
+                )
+            )
         self.menu_target = MenuTarget.alloc().init()
         self.hovered_handle = None
         self.background.controller = self
@@ -347,6 +427,7 @@ class SubtitleWindow(SubtitleController):
         return (screen.origin.x + (screen.size.width - width) / 2, screen.origin.y + 60, width, DEFAULT_HEIGHT)
 
     def _add_resize_handles(self, width, height):
+        # No handle in the top right corner, where the close button is.
         edge, corner = EDGE_THICKNESS, CORNER_SIZE
         fix_left, fix_right = NSViewMaxXMargin, NSViewMinXMargin
         fix_bottom, fix_top = NSViewMaxYMargin, NSViewMinYMargin
@@ -359,7 +440,6 @@ class SubtitleWindow(SubtitleController):
             (BOTTOM | LEFT, (0, 0, corner, corner), fix_left | fix_bottom),
             (BOTTOM | RIGHT, (width - corner, 0, corner, corner), fix_right | fix_bottom),
             (TOP | LEFT, (0, height - corner, corner, corner), fix_left | fix_top),
-            (TOP | RIGHT, (width - corner, height - corner, corner, corner), fix_right | fix_top),
         ]
         for edges, rect, mask in handles:
             handle = ResizeHandle.alloc().initWithFrame_(NSMakeRect(*rect))
@@ -399,13 +479,20 @@ class SubtitleWindow(SubtitleController):
                 menu.addItem_(entry)
         return menu
 
+    def set_window_visible(self, visible):
+        if visible:
+            self.panel.orderFrontRegardless()
+        else:
+            self.panel.orderOut_(None)
+            self.close_button.setHidden_(True)  # the mouse leaving a closed window goes unreported
+
     def open_settings(self, page=None):
         if self.settings_window is None:
             self.settings_window = SettingsWindow(self)
         self.settings_window.show(page)
 
     def install_menu(self):
-        self.menu_target = install_app_menu(NSApplication.sharedApplication(), self.open_settings)
+        self.app_menu_target = install_app_menu(NSApplication.sharedApplication(), self.open_settings)
 
     def apply_language(self):
         self.install_menu()
@@ -501,10 +588,10 @@ class SubtitleWindow(SubtitleController):
                 )
 
         show_source = self.showing_source()
-        for entry in entries:
+        for source, translation in self.display_rows(entries, self.text.bounds().size.width):
             if show_source:
-                add(entry["source"], self.source_style)
-            add(entry["translation"], self.translation_style)
+                add(source, self.source_style)
+            add(translation, self.translation_style)
         if show_source:
             add(live_source, self.source_style)
         add(live_translation, self.translation_style)
@@ -521,7 +608,7 @@ def run_overlay(state, shutdown_timeout, exit_now):
     allow_cursor_changes_in_background()
 
     window = SubtitleWindow(state)
-    window.panel.orderFrontRegardless()
+    window.set_window_visible(not window.subtitles_closed())
     delegate = AppDelegate.alloc().init()
     delegate.window = window
     app.setDelegate_(delegate)
