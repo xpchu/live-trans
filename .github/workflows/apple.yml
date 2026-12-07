@@ -84,10 +84,13 @@ jobs:
           [ "$(lipo -archs "$app/Contents/MacOS/LiveTrans")" = arm64 ] || { echo "::error::Not arm64 only"; exit 1; }
           shown="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")"
           [ "$shown" = "$VERSION" ] || { echo "::error::The app says version $shown"; exit 1; }
-          mkdir -p dist/image
-          ditto "$app" dist/image/LiveTrans.app
-          ln -s /Applications dist/image/Applications
-          hdiutil create -volname LiveTrans -srcfolder dist/image -fs HFS+ -format UDZO -ov "dist/LiveTrans-$VERSION-mac-arm64.dmg"
+          # The window shows the app, an arrow and Applications (packaging/dmg). dmgbuild writes that
+          # layout itself; Finder, which other tools drive by AppleScript, is not reliable on CI.
+          python3 -m venv "$RUNNER_TEMP/dmgbuild"
+          "$RUNNER_TEMP/dmgbuild/bin/pip" install --quiet dmgbuild==2.0.0
+          mkdir -p dist
+          "$RUNNER_TEMP/dmgbuild/bin/dmgbuild" -s packaging/dmg/settings.py -D app="$app" \
+            LiveTrans "dist/LiveTrans-$VERSION-mac-arm64.dmg"
           ls -l dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: inputs.version != ''
