@@ -68,7 +68,7 @@ jobs:
           $XCODEBUILD -scheme LiveTransMac -configuration Release -destination generic/platform=macOS \
             ARCHS=arm64 MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
             CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
-            CODE_SIGN_ENTITLEMENTS="$entitlements" ENABLE_HARDENED_RUNTIME=NO build
+            CODE_SIGN_ENTITLEMENTS="$entitlements" ENABLE_HARDENED_RUNTIME=NO CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO build
       - name: Check and package it
         if: inputs.version != ''
         env:
@@ -78,11 +78,12 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$app"
           codesign -dv "$app" 2>&1 | grep -E 'Signature=adhoc|flags='
           codesign -d --entitlements - "$app"
-          if codesign -d --entitlements - "$app" 2>&1 | grep -q keychain-access-groups; then
-            echo "::error::The app still has keychain-access-groups"; exit 1
+          if codesign -d --entitlements - "$app" 2>&1 | grep -E -q 'keychain-access-groups|get-task-allow'; then
+            echo "::error::The app has entitlements it shouldn't: keychain-access-groups or get-task-allow"; exit 1
           fi
-          lipo -archs "$app/Contents/MacOS/LiveTrans"
-          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist"
+          [ "$(lipo -archs "$app/Contents/MacOS/LiveTrans")" = arm64 ] || { echo "::error::Not arm64 only"; exit 1; }
+          shown="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")"
+          [ "$shown" = "$VERSION" ] || { echo "::error::The app says version $shown"; exit 1; }
           mkdir -p dist/image
           ditto "$app" dist/image/LiveTrans.app
           ln -s /Applications dist/image/Applications
