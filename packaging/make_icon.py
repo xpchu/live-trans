@@ -1,5 +1,7 @@
 """Draws the app icon, two overlapping subtitle cards for what was said and its translation:
-packaging/icon.icns and packaging/icon.ico. Run once on a Mac; the results are kept in the repository."""
+packaging/icon.icns and packaging/icon.ico, and the iPhone app's icon and launch image in ios/. The
+Windows app's icons (desktop/app/icons) and the Android icon are made from these. Run once on a Mac
+with PyObjC installed; the results are kept in the repository."""
 import math
 import struct
 import subprocess

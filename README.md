@@ -86,7 +86,8 @@ See [android/README.md](android/README.md): Gradle with JDK 21 and the Android N
 | `ios/` | The Mac and iPhone apps (SwiftUI), the shared `LiveTransCore` package, and `tools/` to convert Qwen3-ASR for the Neural Engine |
 | `desktop/` | The Windows app: Rust core, voice detection, Tauri app |
 | `android/` | The Android app, using the Rust core from `desktop/` |
-| `livetrans/` | The first, Python version for Mac and Windows, kept for reference; the apps above replace it |
+
+The first version, a Python app for Mac and Windows, is kept at the tag [`python-final`](../../tree/python-final).
 
 ## License
 

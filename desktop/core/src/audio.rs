@@ -1,6 +1,6 @@
 //! Turning whatever the sound card delivers into 16 kHz mono blocks of 512 samples, and mixing the
 //! microphone with the computer's sound. Follows `ios/LiveTransCore/Sources/LiveTransCore/Audio.swift`
-//! and `livetrans/audio.py`.
+//! and the Python app's `livetrans/audio.py` (tag `python-final`).
 
 use base64::Engine;
 

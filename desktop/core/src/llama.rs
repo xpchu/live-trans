@@ -1,5 +1,6 @@
 //! Talking to llama.cpp's llama-server: the command lines that start it, and Qwen3-ASR
-//! transcription over its OpenAI-compatible API with audio input. Follows `livetrans/asr_llama.py`.
+//! transcription over its OpenAI-compatible API with audio input. Follows the Python app's
+//! `livetrans/asr_llama.py` (tag `python-final`).
 
 use std::path::Path;
 use std::time::Duration;

@@ -86,7 +86,8 @@ API Key 由系统保存：Mac 和 iPhone 存在钥匙串，Windows 存在凭据�
 | `ios/` | Mac 和 iPhone app（SwiftUI）、共用的 `LiveTransCore` 包，以及把 Qwen3-ASR 转换给神经网络引擎用的 `tools/` |
 | `desktop/` | Windows app：Rust 核心、人声检测、Tauri app |
 | `android/` | 安卓 app，使用 `desktop/` 里的 Rust 核心 |
-| `livetrans/` | 最早的 Python 版（Mac 和 Windows），留作参考，已被上面这些 app 取代 |
+
+最早的 Python 版（Mac 和 Windows）保留在标签 [`python-final`](../../tree/python-final) 里。
 
 ## 许可证
 

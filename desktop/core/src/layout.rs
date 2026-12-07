@@ -1,5 +1,6 @@
 //! How the floating subtitles are laid out: short sentences share a line. Follows
-//! `ios/LiveTransCore/Sources/LiveTransCore/SubtitleLayout.swift` and `livetrans/window_model.py`.
+//! `ios/LiveTransCore/Sources/LiveTransCore/SubtitleLayout.swift` and the Python app's `livetrans/window_model.py`
+//! (tag `python-final`).
 
 use serde::{Deserialize, Serialize};
 

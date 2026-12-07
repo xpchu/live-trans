@@ -1,8 +1,8 @@
 //! The parts of LiveTrans that do not touch the operating system, so they can be tested anywhere:
 //! how speech becomes sentences, how sentences are translated, sessions, settings and strings.
 //!
-//! Ported from the Python app (`livetrans/`) and the Swift core (`ios/LiveTransCore`), which stay
-//! the reference for behaviour.
+//! Ported from the first, Python app (`livetrans/` at the tag `python-final`) and the Swift core
+//! (`ios/LiveTransCore`), which stays the reference for behaviour.
 
 pub mod audio;
 pub mod download;

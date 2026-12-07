@@ -1,8 +1,8 @@
 //! From blocks of audio to sentences: voice detection, a streaming window over a recognizer that
 //! only transcribes whole clips, and grouping the text into sentences worth translating.
 //!
-//! Follows `livetrans/asr.py`, `livetrans/asr_llama.py`, `livetrans/segmenter.py` and
-//! `ios/LiveTransCore/Sources/LiveTransCore/Recognition.swift`.
+//! Follows `ios/LiveTransCore/Sources/LiveTransCore/Recognition.swift`, and the Python app's
+//! `livetrans/asr.py`, `asr_llama.py` and `segmenter.py` (tag `python-final`).
 
 use std::collections::VecDeque;
 use std::sync::{Arc, LazyLock};

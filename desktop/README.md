@@ -30,8 +30,8 @@ desktop/
           examples/translate_local.rs  translates sentences with a local model, as the app does
 ```
 
-The Python app (`livetrans/`) and the Swift core (`ios/LiveTransCore`) remain the reference for
-behaviour. The translation prompt must stay identical to the Swift one; a test compares them.
+The Swift core (`ios/LiveTransCore`) remains the reference for behaviour; the first, Python app it
+was also ported from is `livetrans/` at the tag `python-final`. The translation prompt must stay identical to the Swift one; a test compares them.
 
 ## How it works
 

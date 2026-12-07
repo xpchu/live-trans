@@ -1,7 +1,10 @@
 """Writes model/reference_probabilities.txt: what onnxruntime says the original Silero model gives
 for the test signal in src/lib.rs. Run with onnx and onnxruntime installed:
 
-    python tools/reference_probabilities.py ../../livetrans/data/silero_vad.onnx > model/reference_probabilities.txt
+    python tools/reference_probabilities.py silero_vad.onnx > model/reference_probabilities.txt
+
+The original model is Silero VAD's `silero_vad.onnx` (github.com/snakers4/silero-vad), the copy
+the Python app kept at livetrans/data/silero_vad.onnx (tag python-final).
 """
 import sys
 
