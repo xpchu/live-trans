@@ -64,6 +64,7 @@ final class FloatingPanel {
         panel.backgroundColor = .clear
         panel.hasShadow = true
         panel.isMovableByWindowBackground = true
+        panel.acceptsMouseMovedEvents = true  // for the resize arrows at the edges
         panel.isReleasedWhenClosed = false
         panel.minSize = Self.minimumSize
         let content = FloatingHostingView(rootView: FloatingSubtitlesView(model: model) { [weak self] in self?.hide() })
@@ -350,9 +351,51 @@ extension FloatingPanel {
     }
 }
 
-/// Shows the menu on a right click (or Control-click) without the window becoming key.
+/// How close to the edge of the floating window the pointer resizes it.
+private let floatingEdgeReach: CGFloat = 8
+
+struct FloatingEdges: OptionSet {
+    let rawValue: Int
+    static let left = FloatingEdges(rawValue: 1), right = FloatingEdges(rawValue: 2)
+    static let bottom = FloatingEdges(rawValue: 4), top = FloatingEdges(rawValue: 8)
+}
+
+/// Shows the menu on a right click (or Control-click), and resizes from the edges, both without
+/// the window becoming key. macOS shows resize arrows only on the active app's windows, and this
+/// one stays inactive so that the video keeps the focus, so the edges are tracked here.
 final class FloatingHostingView<Content: View>: NSHostingView<Content> {
     var makeMenu: (() -> NSMenu)?
+    private var tracking: NSTrackingArea?
+    private var showingResizeCursor = false
+
+    typealias Edges = FloatingEdges
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                  owner: self, userInfo: nil)
+        addTrackingArea(area)
+        tracking = area
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        super.mouseMoved(with: event)
+        let edges = edges(at: event)
+        if edges.isEmpty {
+            if showingResizeCursor { NSCursor.arrow.set() }
+            showingResizeCursor = false
+        } else {
+            Self.cursor(for: edges).set()
+            showingResizeCursor = true
+        }
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        if showingResizeCursor { NSCursor.arrow.set() }
+        showingResizeCursor = false
+    }
 
     override func rightMouseDown(with event: NSEvent) {
         guard let menu = makeMenu?() else { return super.rightMouseDown(with: event) }
@@ -360,7 +403,60 @@ final class FloatingHostingView<Content: View>: NSHostingView<Content> {
     }
 
     override func mouseDown(with event: NSEvent) {
-        if event.modifierFlags.contains(.control) { rightMouseDown(with: event) } else { super.mouseDown(with: event) }
+        if event.modifierFlags.contains(.control) { return rightMouseDown(with: event) }
+        let edges = edges(at: event)
+        if edges.isEmpty { super.mouseDown(with: event) } else { resize(from: event, edges: edges) }
+    }
+
+    /// The window edges within reach of the pointer, in window coordinates (y grows upwards).
+    private func edges(at event: NSEvent) -> Edges {
+        guard let window else { return [] }
+        let point = event.locationInWindow, size = window.frame.size, reach = floatingEdgeReach
+        var edges: Edges = []
+        if point.x < reach { edges.insert(.left) }
+        if point.x > size.width - reach { edges.insert(.right) }
+        if point.y < reach { edges.insert(.bottom) }
+        if point.y > size.height - reach { edges.insert(.top) }
+        return edges
+    }
+
+    /// Follows the drag until the button comes up, keeping the opposite edges where they were.
+    private func resize(from event: NSEvent, edges: Edges) {
+        guard let window else { return }
+        let start = NSEvent.mouseLocation, startFrame = window.frame
+        let minimum = window.minSize
+        while let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]), next.type == .leftMouseDragged {
+            let now = NSEvent.mouseLocation
+            let dx = now.x - start.x, dy = now.y - start.y
+            var frame = startFrame
+            if edges.contains(.right) { frame.size.width = max(minimum.width, startFrame.width + dx) }
+            if edges.contains(.left) {
+                frame.size.width = max(minimum.width, startFrame.width - dx)
+                frame.origin.x = startFrame.maxX - frame.width
+            }
+            if edges.contains(.top) { frame.size.height = max(minimum.height, startFrame.height + dy) }
+            if edges.contains(.bottom) {
+                frame.size.height = max(minimum.height, startFrame.height - dy)
+                frame.origin.y = startFrame.maxY - frame.height
+            }
+            window.setFrame(frame, display: true)
+            Self.cursor(for: edges).set()
+        }
+    }
+
+    private static func cursor(for edges: Edges) -> NSCursor {
+        let position: NSCursor.FrameResizePosition
+        switch (edges.contains(.left), edges.contains(.right), edges.contains(.top), edges.contains(.bottom)) {
+        case (true, _, true, _): position = .topLeft
+        case (_, true, true, _): position = .topRight
+        case (true, _, _, true): position = .bottomLeft
+        case (_, true, _, true): position = .bottomRight
+        case (true, _, _, _): position = .left
+        case (_, true, _, _): position = .right
+        case (_, _, true, _): position = .top
+        default: position = .bottom
+        }
+        return NSCursor.frameResize(position: position, directions: .all)
     }
 }
 
