@@ -38,7 +38,8 @@ def test_invalid_settings_fall_back_to_defaults(tmp_path):
     path = tmp_path / "settings.json"
     path.write_text(
         '{"opacity": 7, "font_size": "big", "color": "pink", "frame": [1, "x"],'
-        ' "language": "xx", "claude_model": 5, "thinking": "lots", "claude_models": "x", "device": 3, "show_source": "no"}'
+        ' "language": "xx", "claude_model": 5, "thinking": "lots", "claude_models": "x", "device": 3, "show_source": "no",'
+        ' "system_audio_from": "some", "system_audio_apps": {"a": 1}}'
     )
     assert load_settings(path) == DEFAULTS
     path.write_text("not json")

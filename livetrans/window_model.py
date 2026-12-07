@@ -5,7 +5,7 @@ import sys
 import unicodedata
 from collections import namedtuple
 
-from .audio import input_devices
+from .audio import audio_apps, input_devices
 from .i18n import set_language, tr
 from .key_store import KeyStoreError, load_api_keys, save_api_key
 from .translation_providers import default_model, effective_thinking
@@ -197,6 +197,7 @@ class SubtitleController:
         self.content = ([], "", "")
         self.api_keys = load_api_keys()
         self.devices = None  # names of the microphones, read when a window needs them
+        self.audio_apps = []  # the apps using audio, read when the settings open
         self.paused_by_closing = bool(state.current.get("paused"))  # nothing else pauses at the start
 
     def status_text(self):
@@ -281,6 +282,45 @@ class SubtitleController:
 
     def refresh_devices(self):
         self.devices = input_devices()
+        self.refresh_audio_apps()
+
+    def refresh_audio_apps(self):
+        if self.state.can_choose_apps:
+            self.audio_apps = audio_apps()
+
+    def _apps_group(self, can_input):
+        """Which apps the computer's sound is heard from."""
+        current = self.state.current
+        chosen = current.get("system_audio_apps") or {}
+        rows = [Choice(
+            "听哪些 app", OPTIONS["system_audio_from"], current.get("system_audio_from"),
+            lambda v: self.choose_runtime("system_audio_from", v), can_input, segmented=True,
+        )]
+        if current.get("system_audio_from") == "chosen":
+            # Chosen apps stay listed while closed, so that they can still be unticked.
+            apps = {app["bundle"]: app for app in self.audio_apps}
+            for bundle, name in chosen.items():
+                apps.setdefault(bundle, {"bundle": bundle, "name": name, "playing": False})
+            for app in sorted(apps.values(), key=lambda app: app["name"].lower()):
+                title = tr("{name}（正在出声）", name=app["name"]) if app["playing"] else app["name"]
+                rows.append(Toggle(
+                    title, app["bundle"] in chosen,
+                    lambda on, app=app: self.choose_app(app["bundle"], app["name"], on), can_input,
+                ))
+            rows.append(Button("App 列表", "刷新", self.refresh_audio_apps))
+        return Group(
+            "电脑声音", rows,
+            "这里列出正在使用声音的 app。还没打开的 app，等它出声后点“刷新”再勾选。FaceTime 通话的声音算在 FaceTime 里。"
+            if current.get("system_audio_from") == "chosen" else "",
+        )
+
+    def choose_app(self, bundle, name, on):
+        chosen = dict(self.state.current.get("system_audio_apps") or {})
+        if on:
+            chosen[bundle] = name
+        else:
+            chosen.pop(bundle, None)
+        self.choose_runtime("system_audio_apps", chosen)
 
     def settings_pages(self):
         current = self.state.current
@@ -312,6 +352,7 @@ class SubtitleController:
                 ),
                 Toggle("暂停识别", bool(current.get("paused")), lambda on: self.state.send("paused", on)),
             ], "两者都听时，外放的声音可能被麦克风收进去，同一段话会识别两遍，建议戴耳机。"),
+            *([self._apps_group(can_input)] if self.state.can_choose_apps else []),
             Group("语音识别", [
                 Choice(
                     "本地模型", OPTIONS["asr_size"], current.get("asr_size"),

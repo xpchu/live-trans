@@ -65,6 +65,7 @@ OPTIONS = {
     "asr_size": [("0.6B（更快）", "0.6b"), ("1.7B（更准）", "1.7b")],
     "asr_engine": [("GPU（更快）", "mlx"), ("神经网络引擎（省电）", "ane")],
     "provider": [("Claude", "claude"), ("OpenAI 兼容接口", "openai")],
+    "system_audio_from": [("所有 app", "all"), ("选中的 app", "chosen")],
     "opacity": [("10%", 0.1), ("30%", 0.3), ("50%", 0.5), ("65%", 0.65), ("80%", 0.8), ("不透明", 1.0)],
     "font_size": [("小", 20), ("较小", 24), ("中", 28), ("大", 34), ("特大", 42)],
     "color": [("白色", "white"), ("黄色", "yellow"), ("青色", "cyan"), ("绿色", "green")],
@@ -85,6 +86,8 @@ DEFAULTS = {
     "openai_base_url": "",
     "mic": True,
     "system_audio": False,
+    "system_audio_from": "all",
+    "system_audio_apps": {},  # {bundle id: name} to hear when system_audio_from is "chosen"
     "device": None,  # the system's default microphone
     "translate": True,
     "live_translate": True,
@@ -121,6 +124,9 @@ def load_settings(path=SETTINGS_PATH):
     for key in ("mic", "system_audio", "translate", "live_translate", "show_source"):
         if isinstance(saved.get(key), bool):
             settings[key] = saved[key]
+    apps = saved.get("system_audio_apps")
+    if isinstance(apps, dict) and all(isinstance(k, str) and isinstance(v, str) for k, v in apps.items()):
+        settings["system_audio_apps"] = apps
     frame = saved.get("frame")
     if (
         isinstance(frame, list)

@@ -7,7 +7,7 @@ Live subtitle translation for Mac and Windows. Voice activity detection splits s
 | | Mac (Apple silicon) | Windows |
 |---|---|---|
 | Speech recognition | MLX 5-bit, runs locally | llama.cpp Q8, runs locally |
-| Computer audio | ScreenCaptureKit | WASAPI loopback |
+| Computer audio | Core Audio process tap (macOS 14.2+, otherwise ScreenCaptureKit) | WASAPI loopback |
 | Subtitle window | Native window | Qt |
 
 ## Installers
@@ -118,7 +118,7 @@ python -m livetrans --source system    # computer audio only
 python -m livetrans --source both      # both, mixed into one stream for recognition
 ```
 
-Computer audio needs no virtual audio device and doesn't affect sound output. On a Mac, the first use requires allowing your terminal in System Settings > Privacy & Security > Screen & System Audio Recording (or LiveTrans, for the packaged app), and the menu bar shows a recording icon while capturing.
+Computer audio needs no virtual audio device and doesn't affect sound output. On a Mac, the first use requires allowing your terminal in System Settings > Privacy & Security > Screen & System Audio Recording (or LiveTrans, for the packaged app), and the menu bar shows a recording icon while capturing. From macOS 14.2 it uses a Core Audio process tap, which hears every app, including FaceTime calls, and does not silence notifications the way screen recording does. Settings > Sound > Computer Audio can limit it to chosen apps.
 
 When listening to both, the microphone may pick up your speakers and the same speech is recognized twice. Headphones are recommended in that case.
 

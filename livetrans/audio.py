@@ -150,6 +150,21 @@ class Microphone:
         self.mixer.put("mic", samples)
 
 
+def can_choose_apps():
+    """Whether the computer's sound can be limited to some apps, which needs a process tap."""
+    if sys.platform != "darwin":
+        return False
+    from .system_audio_mac import taps_available
+
+    return taps_available()
+
+
+def audio_apps():
+    from .system_audio_mac import audio_apps
+
+    return audio_apps()
+
+
 def make_system_audio(mixer):
     if sys.platform == "darwin":
         from .system_audio_mac import SystemAudio

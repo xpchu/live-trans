@@ -12,7 +12,7 @@ import traceback
 import numpy as np
 import sounddevice as sd
 
-from .audio import BLOCK_SIZE, SAMPLE_RATE, AudioError, Microphone, Mixer, make_system_audio
+from .audio import BLOCK_SIZE, SAMPLE_RATE, AudioError, Microphone, Mixer, can_choose_apps, make_system_audio
 from .i18n import set_language, tr
 from .key_store import load_api_keys
 from .settings import ASR_MODELS, EFFORT_LEVELS, SETTINGS_DIR, THINKING_OFF, load_settings
@@ -44,6 +44,7 @@ class State:
         self.can_translate = False
         self.can_choose_asr = False
         self.can_choose_engine = False  # the Neural Engine is there as well as the GPU
+        self.can_choose_apps = False  # the computer's sound can be limited to some apps
         self.commands = queue.SimpleQueue()  # (name, value) for the worker to carry out
         self.cleanups = []  # things that must not outlive the process, such as a server
         self.interactive = True  # there is a window where settings can be corrected
@@ -177,6 +178,8 @@ class Pipeline:
         self.mixer = Mixer()
         self.mic = Microphone(self.mixer, args.device)
         self.system_audio = make_system_audio(self.mixer)
+        if state.can_choose_apps:
+            self.system_audio.choose_apps(self._chosen_apps())
         self.warned_silent_mic = False
 
     def _load_backend(self, size):
@@ -359,9 +362,18 @@ class Pipeline:
         if self.translator:
             self.translator.update_partial("")
 
+    def _chosen_apps(self):
+        """Bundle ids of the apps to hear, or None for all of them."""
+        current = self.state.current
+        return list(current["system_audio_apps"]) if current["system_audio_from"] == "chosen" else None
+
     def _carry_out(self, name, value):
         current = self.state.current
-        if name in ("paused", "mic", "system_audio"):
+        if name in ("system_audio_from", "system_audio_apps"):
+            self.state.set_current(name, value)
+            if self.state.can_choose_apps:
+                self.system_audio.choose_apps(self._chosen_apps())
+        elif name in ("paused", "mic", "system_audio"):
             self.state.set_notice("")
             self.state.set_current(name, value)
             if not self.args.file:
@@ -510,6 +522,8 @@ def parse_args():
     args.mic = args.source in ("mic", "both") if args.source else settings["mic"]
     args.system_audio = args.source in ("system", "both") if args.source else settings["system_audio"]
     args.asr_size = settings["asr_size"]
+    args.system_audio_from = settings["system_audio_from"]
+    args.system_audio_apps = settings["system_audio_apps"]
     args.can_choose_engine = args.asr_backend is None and not args.asr_model and neural_engine_available()
     if args.asr_backend is None:
         if neural_engine_available() and settings["asr_engine"] == "ane":
@@ -548,10 +562,13 @@ def main():
     state.can_translate = not args.no_translate
     state.can_choose_asr = not args.asr_model
     state.can_choose_engine = args.can_choose_engine
+    state.can_choose_apps = not args.file and can_choose_apps()
     state.interactive = not args.no_overlay
     state.current = {
         "mic": args.mic,
         "system_audio": args.system_audio,
+        "system_audio_from": args.system_audio_from,
+        "system_audio_apps": args.system_audio_apps,
         "device": args.device,
         "paused": False,
         "translate": args.translate,

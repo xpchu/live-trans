@@ -315,3 +315,15 @@ def test_new_key_reminds_that_translation_is_still_off(monkeypatch):
     p.finish_threads()
     assert "翻译字幕" in p.state.current["service_status"]
 
+
+
+def test_choosing_apps_reaches_the_system_audio():
+    p = pipeline()
+    p.state.can_choose_apps = True
+    chosen = []
+    p.system_audio.choose_apps = chosen.append
+    p.state.current.update(system_audio_from="all", system_audio_apps={"com.apple.Safari": "Safari"})
+    p._carry_out("system_audio_from", "chosen")
+    p._carry_out("system_audio_apps", {})
+    p._carry_out("system_audio_from", "all")
+    assert chosen == [["com.apple.Safari"], [], None]

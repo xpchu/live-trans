@@ -7,7 +7,7 @@
 | | Mac（Apple 芯片） | Windows |
 |---|---|---|
 | 语音识别 | MLX 5-bit，本地运行 | llama.cpp Q8，本地运行 |
-| 电脑声音 | ScreenCaptureKit | WASAPI loopback |
+| 电脑声音 | Core Audio 进程音频截取（macOS 14.2 起，更早的系统用 ScreenCaptureKit） | WASAPI loopback |
 | 字幕窗口 | 原生窗口 | Qt |
 
 ## 安装包
@@ -118,7 +118,7 @@ python -m livetrans --source system    # 只听电脑声音
 python -m livetrans --source both      # 两者都听，会混成一路识别
 ```
 
-电脑声音不需要虚拟音频设备，也不影响声音输出。在 Mac 上第一次使用时要在“系统设置 > 隐私与安全性 > 录屏与系统录音”里允许当前终端，采集期间菜单栏会显示录制图标。
+电脑声音不需要虚拟音频设备，也不影响声音输出。在 Mac 上第一次使用时要在“系统设置 > 隐私与安全性 > 录屏与系统录音”里允许当前终端，采集期间菜单栏会显示录制图标。macOS 14.2 起用 Core Audio 的进程音频截取，能听到所有 app 的声音（包括 FaceTime 通话），也不会像录屏那样让系统暂停通知。在“设置 > 声音 > 电脑声音”里可以只听选中的 app。
 
 两者都听时，如果外放的声音被麦克风收进去，同一段话会被识别两遍，这时建议戴耳机。
 

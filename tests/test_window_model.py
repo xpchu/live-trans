@@ -370,3 +370,33 @@ def test_narrow_window_limits_merging(tmp_path):
     entries = [{"source": "Yes.", "translation": "是的。"}, {"source": "OK.", "translation": "好。"}]
     assert len(w.display_rows(entries, 1000)) == 1
     assert len(w.display_rows(entries, 90)) == 2
+
+
+def apps_group(w):
+    sound = w.settings_pages()[0]
+    return next((g for g in sound.groups if g.title == "电脑声音"), None)
+
+
+def test_app_choice_is_offered_only_with_process_taps(tmp_path):
+    w = window(tmp_path, system_audio_from="all", system_audio_apps={})
+    assert apps_group(w) is None
+    w.state.can_choose_apps = True
+    group = apps_group(w)
+    assert [row.title for row in group.rows] == ["听哪些 app"]  # no app list while hearing them all
+
+
+def test_chosen_apps_list_running_and_saved_apps(tmp_path, monkeypatch):
+    monkeypatch.setattr("livetrans.window_model.audio_apps", lambda: [
+        {"bundle": "com.apple.Safari", "name": "Safari", "playing": True},
+        {"bundle": "com.apple.mail", "name": "Mail", "playing": False},
+    ])
+    w = window(tmp_path, system_audio_from="chosen", system_audio_apps={"com.closed.App": "Closed"})
+    w.state.can_choose_apps = True
+    w.refresh_audio_apps()
+    rows = apps_group(w).rows
+    assert [(row.title, getattr(row, "value", None)) for row in rows[1:-1]] == [
+        ("Closed", True), ("Mail", False), ("Safari（正在出声）", False),
+    ]
+    rows[3].on_change(True)
+    assert w.state.commands.get() == ("system_audio_apps", {"com.closed.App": "Closed", "com.apple.Safari": "Safari"})
+    assert load_settings(tmp_path / "settings.json")["system_audio_apps"]["com.apple.Safari"] == "Safari"
