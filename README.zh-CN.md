@@ -6,6 +6,15 @@
 
 音频不会离开设备。只有识别出的文字会发送出去，而且只发给你选择的翻译服务。
 
+<p align="center">
+  <img src="docs/screenshots/mac.png" width="100%" alt="全屏的 Mac 版 LiveTrans，上面浮着悬浮字幕">
+</p>
+<p align="center">
+  <img src="docs/screenshots/windows.png" width="70%" alt="Windows 版">
+  &nbsp;
+  <img src="docs/screenshots/android.png" width="22%" alt="安卓版">
+</p>
+
 | | Mac | iPhone | Windows | 安卓 |
 |---|---|---|---|---|
 | 实现 | SwiftUI | SwiftUI | Rust + Tauri | Kotlin + Rust |

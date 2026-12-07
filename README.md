@@ -6,6 +6,15 @@ Live subtitles and translation for Mac, iPhone, Windows and Android. LiveTrans l
 
 Audio never leaves the device. Only the recognized text is sent, and only to the translation service you choose.
 
+<p align="center">
+  <img src="docs/screenshots/mac.png" width="100%" alt="LiveTrans on a Mac in full screen, with floating subtitles over it">
+</p>
+<p align="center">
+  <img src="docs/screenshots/windows.png" width="70%" alt="The Windows app">
+  &nbsp;
+  <img src="docs/screenshots/android.png" width="22%" alt="The Android app">
+</p>
+
 | | Mac | iPhone | Windows | Android |
 |---|---|---|---|---|
 | App | SwiftUI | SwiftUI | Rust + Tauri | Kotlin + Rust |
