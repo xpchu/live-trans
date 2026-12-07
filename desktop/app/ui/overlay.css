@@ -1,0 +1,89 @@
+/* Sizes from FloatingSubtitlesView: corner radius 14, 18 px strip at the top, 8 at the bottom,
+   16 at the sides, the original text at 0.55 of the font size in light grey, rows half the font
+   size apart, all centred, with a dark shadow that keeps the text readable on any background. */
+[hidden] { display: none !important; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+  font-family: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+  -webkit-user-select: none;
+  user-select: none;
+  cursor: default;
+}
+
+#frame {
+  position: absolute;
+  inset: 0;
+  border-radius: 14px;
+  background: rgba(0, 0, 0, var(--opacity, 0.65));
+  overflow: hidden;
+}
+
+#capsule { position: absolute; top: 7px; left: 50%; width: 48px; height: 4px; margin-left: -24px; border-radius: 2px; background: rgba(255, 255, 255, 0.35); }
+
+#close {
+  position: absolute;
+  top: 4px;
+  right: 8px;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: rgba(128, 128, 128, 0.7);
+  color: #fff;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  z-index: 2;
+}
+#close svg { width: 9px; height: 9px; }
+#frame:hover #close { display: flex; }
+#close:hover { background: rgba(150, 150, 150, 0.9); }
+
+/* Newest at the bottom; older rows go off the top. */
+#lines {
+  position: absolute;
+  top: 18px;
+  bottom: 8px;
+  left: 16px;
+  right: 16px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: calc(var(--font-size) * 0.5);
+  overflow: hidden;
+  text-align: center;
+}
+.entry { display: flex; flex-direction: column; gap: 2px; flex: none; text-shadow: 0 1px 1.5px rgba(0, 0, 0, 0.9); }
+.entry.live { opacity: 0.85; }
+.source { color: #cccccc; font-size: calc(var(--font-size) * 0.55); line-height: 1.25; white-space: pre-wrap; }
+.translation { color: var(--color); font-size: var(--font-size); line-height: 1.22; white-space: pre-wrap; }
+
+#message {
+  position: absolute;
+  inset: 18px 16px 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: rgba(255, 255, 255, 0.7);
+  font-size: calc(var(--font-size) * 0.55);
+}
+
+/* Resizing from every edge and corner. */
+.edge { position: fixed; z-index: 3; }
+.edge.n, .edge.s { left: 10px; right: 10px; height: 6px; cursor: ns-resize; }
+.edge.n { top: 0; }
+.edge.s { bottom: 0; }
+.edge.w, .edge.e { top: 10px; bottom: 10px; width: 6px; cursor: ew-resize; }
+.edge.w { left: 0; }
+.edge.e { right: 0; }
+.edge.nw, .edge.ne, .edge.sw, .edge.se { width: 12px; height: 12px; }
+.edge.nw { top: 0; left: 0; cursor: nwse-resize; }
+.edge.se { bottom: 0; right: 0; cursor: nwse-resize; }
+.edge.ne { top: 0; right: 0; cursor: nesw-resize; }
+.edge.sw { bottom: 0; left: 0; cursor: nesw-resize; }

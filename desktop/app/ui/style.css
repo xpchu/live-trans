@@ -1,0 +1,284 @@
+/* The main window and the Settings window, drawn like the Mac app inside Windows' own frame:
+   macOS's colours for light and dark, its sidebar, toolbar, grouped forms and controls, with
+   Segoe UI Variable in place of SF Pro. Sizes follow the SwiftUI sources in ios/LiveTransMac and
+   ios/LiveTrans (13 px body, 11 px footnotes, 15 px title3, 28 px buttons, 18 px row spacing). */
+
+:root {
+  color-scheme: light dark;
+  --accent: #007aff;
+  --accent-soft: rgba(0, 122, 255, 0.14);
+  --red: #ff3b30;
+  --yellow: #ffcc00;
+  --text: rgba(0, 0, 0, 0.85);
+  --text-secondary: rgba(0, 0, 0, 0.5);
+  --text-tertiary: rgba(0, 0, 0, 0.26);
+  --content: #ffffff;
+  --sidebar: #ebe9ee;
+  /* Over Mica: enough of the sidebar's own tone that it matches the content beside it. */
+  --sidebar-tint: rgba(235, 233, 238, 0.55);
+  --window: #ececec;
+  --section: rgba(255, 255, 255, 0.75);
+  --section-stroke: rgba(0, 0, 0, 0.06);
+  --separator: rgba(0, 0, 0, 0.1);
+  --fill: rgba(0, 0, 0, 0.05);
+  --fill-strong: rgba(0, 0, 0, 0.09);
+  --hover: rgba(0, 0, 0, 0.06);
+  --control: #ffffff;
+  --control-stroke: rgba(0, 0, 0, 0.12);
+  --segment: #ffffff;
+  --material: rgba(246, 246, 246, 0.85);
+  --alert: #ececec;
+  --shadow: 0 10px 30px rgba(0, 0, 0, 0.25), 0 0 0 0.5px rgba(0, 0, 0, 0.2);
+  --font: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+  --display: "Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+  font-family: var(--font);
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--text);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --accent: #0a84ff;
+    --accent-soft: rgba(10, 132, 255, 0.22);
+    --red: #ff453a;
+    --yellow: #ffd60a;
+    --text: rgba(255, 255, 255, 0.85);
+    --text-secondary: rgba(255, 255, 255, 0.55);
+    --text-tertiary: rgba(255, 255, 255, 0.25);
+    --content: #1e1e1e;
+    --sidebar: #2b2a2e;
+    --sidebar-tint: rgba(43, 42, 46, 0.7);
+    --window: #1f1f1f;
+    --section: rgba(255, 255, 255, 0.05);
+    --section-stroke: rgba(255, 255, 255, 0.06);
+    --separator: rgba(255, 255, 255, 0.1);
+    --fill: rgba(255, 255, 255, 0.08);
+    --fill-strong: rgba(255, 255, 255, 0.14);
+    --hover: rgba(255, 255, 255, 0.08);
+    --control: rgba(255, 255, 255, 0.1);
+    --control-stroke: rgba(255, 255, 255, 0.08);
+    --segment: rgba(255, 255, 255, 0.24);
+    --material: rgba(40, 40, 40, 0.85);
+    --alert: #2c2c2e;
+    --shadow: 0 10px 30px rgba(0, 0, 0, 0.5), 0 0 0 0.5px rgba(255, 255, 255, 0.15);
+  }
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; }
+html { background: var(--content); }
+html.backdrop { background: transparent; }
+body { -webkit-user-select: none; user-select: none; cursor: default; }
+[hidden] { display: none !important; }
+.selectable { -webkit-user-select: text; user-select: text; cursor: text; }
+.caption { font-size: 11px; line-height: 14px; color: var(--text-secondary); }
+.icon { width: 17px; height: 17px; flex: none; }
+button, select, input, textarea { font: inherit; color: inherit; }
+:focus { outline: none; }
+:focus-visible { outline: 3px solid var(--accent-soft); outline-offset: 0; border-radius: 6px; }
+
+/* MARK: Buttons */
+
+/* SwiftUI's .bordered: a grey fill; tinted, the text takes the tint. */
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 3px 12px;
+  border-radius: 6px;
+  border: none;
+  background: var(--fill);
+  white-space: nowrap;
+}
+.button:hover { background: var(--fill-strong); }
+.button:active { filter: brightness(0.92); }
+.button:disabled { opacity: 0.45; }
+/* .borderedProminent: the accent, or red for Stop. */
+.button.accent { background: var(--accent); color: #fff; font-weight: 600; }
+.button.accent:hover { filter: brightness(1.08); }
+.button.accent:active { filter: brightness(0.9); }
+
+.icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+}
+.icon-button:hover { background: var(--hover); color: var(--text); }
+.icon-button:active { background: var(--fill-strong); }
+.icon-button:disabled { color: var(--text-tertiary); background: transparent; }
+.icon-button.small { width: 22px; height: 22px; }
+.icon-button.on { color: var(--accent); }
+
+.link-button, .borderless { border: none; background: none; padding: 2px 0; color: var(--accent); }
+.link-button:hover, .borderless:hover { opacity: 0.8; }
+.borderless:disabled { color: var(--text-tertiary); }
+
+/* MARK: Main window */
+
+#app { display: flex; height: 100%; }
+
+/* The sidebar, which shows the backdrop through it as the Mac's does. */
+#sidebar { width: 240px; flex: none; display: flex; flex-direction: column; background: var(--sidebar); border-right: 1px solid var(--separator); min-height: 0; }
+html.backdrop #sidebar { background: var(--sidebar-tint); }
+.pane-header { display: flex; align-items: center; justify-content: flex-end; height: 44px; padding: 0 10px; flex: none; }
+.pane-header .app-name { display: none; }
+#session-list { list-style: none; margin: 0; padding: 0 10px 10px; overflow-y: auto; flex: 1; }
+.nav-item { display: flex; align-items: flex-start; gap: 6px; padding: 4px 8px; margin-bottom: 1px; border-radius: 6px; }
+.nav-item .lines { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; padding: 2px 0; }
+.nav-item .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nav-item.selected { background: var(--accent); color: #fff; }
+.nav-item.selected .caption { color: rgba(255, 255, 255, 0.8); }
+.nav-item .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--red); flex: none; margin-top: 7px; }
+
+#main { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--content); position: relative; }
+#toolbar { display: flex; align-items: center; gap: 8px; height: 52px; padding: 0 12px 0 20px; flex: none; border-bottom: 1px solid var(--separator); }
+#toolbar .titles { flex: 1; min-width: 0; }
+#toolbar h1 { margin: 0; font-family: var(--display); font-size: 15px; line-height: 19px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#session-status { min-height: 14px; }
+.toolbar-buttons { display: flex; gap: 4px; }
+
+#transcript { flex: 1; overflow-y: auto; padding: 16px; position: relative; }
+#rows { display: flex; flex-direction: column; gap: 18px; }
+.row { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.row .source { color: var(--text-secondary); font-size: 12px; line-height: 16px; white-space: pre-wrap; -webkit-user-select: text; user-select: text; }
+.row .translation { font-size: 15px; line-height: 21px; font-weight: 500; white-space: pre-wrap; -webkit-user-select: text; user-select: text; }
+.row.live { opacity: 0.8; }
+#placeholder { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 32px; color: var(--text-secondary); font-size: 12px; white-space: pre-line; }
+
+/* The bar under the subtitles: progress, the translation switch and Start. */
+#controls { flex: none; padding: 16px; border-top: 1px solid var(--separator); display: flex; flex-direction: column; gap: 10px; }
+.control-row { display: flex; gap: 10px; }
+#listen { flex: 1; min-height: 28px; }
+#listen .icon { width: 14px; height: 14px; }
+#listen.stop { background: var(--red); }
+.translate-switch { position: relative; min-width: 28px; width: 40px; padding: 0; background: var(--fill); color: var(--text-secondary); }
+.translate-switch.on { background: var(--accent-soft); color: var(--accent); }
+.translate-switch .glyph { font-weight: 700; font-size: 13px; letter-spacing: -1px; }
+.translate-switch .strike { position: absolute; left: 50%; top: 50%; width: 20px; height: 2px; margin: -1px 0 0 -10px; background: currentColor; transform: rotate(-45deg); }
+.translate-switch.on .strike { display: none; }
+
+#task { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--text); }
+#task-message { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.progress { flex: 0 0 160px; height: 5px; border-radius: 3px; background: var(--fill-strong); overflow: hidden; position: relative; }
+.progress > div { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--accent); border-radius: 3px; transition: width 0.2s; }
+.progress.indeterminate { display: none; }
+.ring { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--fill-strong); border-top-color: var(--text-secondary); animation: spin 0.8s linear infinite; flex: none; display: inline-block; }
+.ring.small { width: 12px; height: 12px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* The notice above the controls, on a material as in NoticeBar. */
+.infobar { display: flex; align-items: flex-start; gap: 8px; padding: 12px; font-size: 11px; line-height: 15px; background: var(--material); }
+.infobar > span:nth-child(2) { flex: 1; overflow-wrap: anywhere; padding-top: 2px; }
+.infobar-icon { width: 16px; height: 16px; flex: none; position: relative; }
+.infobar.warning .infobar-icon::before { content: ""; position: absolute; inset: 1px 0 0; background: var(--yellow); clip-path: polygon(50% 0, 100% 100%, 0 100%); border-radius: 2px; }
+.infobar.warning .infobar-icon::after { content: "!"; position: absolute; left: 0; right: 0; top: 3px; text-align: center; font-weight: 800; font-size: 10px; color: #000; }
+.infobar.error .infobar-icon { border-radius: 50%; background: var(--red); }
+.infobar.error .infobar-icon::after { content: "!"; position: absolute; inset: 0; text-align: center; line-height: 16px; font-weight: 800; font-size: 11px; color: #fff; }
+#notice { border-top: 1px solid var(--separator); }
+#toast { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); width: min(440px, calc(100vw - 20px)); border-radius: 10px; box-shadow: var(--shadow); z-index: 20; }
+
+/* MARK: Alerts, as macOS draws them */
+
+#dialog-layer { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.18); display: flex; align-items: center; justify-content: center; z-index: 10; }
+.dialog { width: 300px; max-height: calc(100vh - 40px); display: flex; flex-direction: column; background: var(--alert); border-radius: 12px; box-shadow: var(--shadow); overflow: hidden; animation: appear 0.12s ease-out; }
+.dialog.wide { width: min(480px, calc(100vw - 40px)); }
+@keyframes appear { from { transform: scale(1.04); opacity: 0; } }
+.dialog .content { padding: 20px 16px 12px; overflow-y: auto; text-align: center; }
+.dialog h2 { font-size: 13px; line-height: 17px; font-weight: 700; margin: 0 0 8px; }
+.dialog p { margin: 0; font-size: 11px; line-height: 15px; }
+.dialog input[type=text] { width: 100%; margin-top: 6px; height: 24px; padding: 0 6px; border-radius: 5px; border: 1px solid var(--control-stroke); background: var(--control); text-align: left; }
+.dialog input[type=text]:focus { box-shadow: 0 0 0 3px var(--accent-soft); border-color: var(--accent); }
+.dialog .text { white-space: pre-wrap; font-size: 15px; line-height: 21px; max-height: 50vh; overflow-y: auto; text-align: left; }
+.dialog .buttons { display: flex; gap: 8px; padding: 4px 16px 16px; }
+.dialog .buttons .button { flex: 1; background: var(--fill-strong); font-weight: 400; }
+.dialog .buttons .button.accent { background: var(--accent); }
+
+/* MARK: Settings window */
+
+html.settings-window, html.settings-window body { background: var(--window); }
+html.settings-window body { display: flex; flex-direction: column; }
+#tabs { display: flex; justify-content: center; gap: 2px; padding: 6px 10px 8px; border-bottom: 1px solid var(--separator); flex: none; }
+.tab { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 66px; padding: 5px 8px 4px; border: none; border-radius: 6px; background: transparent; color: var(--text-secondary); font-size: 11px; line-height: 13px; }
+.tab:hover { background: var(--hover); }
+.tab.selected { background: var(--fill-strong); color: var(--accent); }
+.tab-icon { width: 22px; height: 22px; }
+#page { flex: 1; overflow-y: auto; padding: 20px 20px 24px; }
+
+/* SwiftUI's grouped Form. */
+.section { margin-bottom: 20px; }
+.section h3 { font-size: 13px; line-height: 16px; font-weight: 700; margin: 0 0 6px 10px; }
+.section .rows { background: var(--section); border: 1px solid var(--section-stroke); border-radius: 8px; overflow: hidden; }
+.section .footer { color: var(--text-secondary); font-size: 11px; line-height: 15px; margin: 6px 10px 0; }
+.section .footer p { margin: 0 0 4px; }
+.form-row { display: flex; align-items: center; gap: 12px; min-height: 38px; padding: 6px 10px; position: relative; }
+.form-row + .form-row::before { content: ""; position: absolute; top: 0; left: 10px; right: 10px; height: 1px; background: var(--separator); }
+.form-row.clickable { cursor: default; }
+.form-label { flex: 1; min-width: 0; }
+.form-value { display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; flex: 0 1 auto; max-width: 70%; }
+.form-info { color: var(--text-secondary); text-align: right; overflow-wrap: anywhere; }
+.form-row .spacer { flex: 1; }
+.form-row.note { min-height: 0; padding: 8px 10px; color: var(--text-secondary); font-size: 11px; line-height: 15px; overflow-wrap: anywhere; display: block; }
+
+/* A picker in a form: the value and ⌃⌄, without a bezel. */
+select {
+  appearance: none;
+  height: 24px;
+  max-width: 100%;
+  padding: 0 20px 0 6px;
+  border: none;
+  border-radius: 5px;
+  background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 14'%3E%3Cpath d='M2 5.5 5 2.5l3 3M2 8.5l3 3 3-3' fill='none' stroke='%23888' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 4px center / 9px 13px;
+  text-align: right;
+  text-align-last: right;
+  text-overflow: ellipsis;
+}
+select:hover { background-color: var(--hover); }
+select:disabled { color: var(--text-tertiary); }
+select option { background: var(--alert); color: var(--text); text-align: left; }
+
+/* A text field in a form: its text on the right, a field only while typing. */
+.form-value input[type=text], .form-value input[type=password], .form-value input[type=url] {
+  width: 280px;
+  max-width: 100%;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  text-align: right;
+  -webkit-user-select: text;
+  user-select: text;
+  cursor: text;
+}
+.form-value input:hover { background: var(--hover); }
+.form-value input:focus { background: var(--control); border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); text-align: left; }
+input::placeholder { color: var(--text-tertiary); }
+
+/* macOS's switch. */
+.switch { position: relative; width: 32px; height: 18px; flex: none; }
+.switch input { position: absolute; inset: 0; margin: 0; opacity: 0; z-index: 1; }
+.switch .track { position: absolute; inset: 0; border-radius: 9px; background: var(--fill-strong); box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.1); transition: background 0.15s; }
+.switch .track::after { content: ""; position: absolute; top: 1px; left: 1px; width: 16px; height: 16px; border-radius: 8px; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 0 0 0.5px rgba(0, 0, 0, 0.05); transition: left 0.15s; }
+.switch input:checked + .track { background: var(--accent); }
+.switch input:checked + .track::after { left: 15px; }
+.switch input:disabled + .track { opacity: 0.4; }
+.switch input:focus-visible + .track { box-shadow: 0 0 0 3px var(--accent-soft); }
+
+/* Picker(.segmented). */
+.segmented { display: inline-flex; padding: 1px; gap: 1px; border-radius: 6px; background: var(--fill-strong); }
+.segmented button { min-height: 22px; padding: 1px 14px; border: none; border-radius: 5px; background: transparent; white-space: nowrap; }
+.segmented button.selected { background: var(--segment); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15), 0 0 0 0.5px rgba(0, 0, 0, 0.06); }
+
+::-webkit-scrollbar { width: 11px; height: 11px; }
+::-webkit-scrollbar-thumb { background: rgba(128, 128, 128, 0.45); border-radius: 6px; border: 3px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-track { background: transparent; }

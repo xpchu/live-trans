@@ -1,0 +1,69 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LiveTrans</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- The sessions beside the subtitles of the one chosen, as in the Mac app. -->
+  <div id="app">
+    <aside id="sidebar">
+      <div class="pane-header">
+        <span class="app-name">LiveTrans</span>
+        <button id="new-session" class="icon-button" data-t-title="新会话"></button>
+      </div>
+      <ul id="session-list" role="listbox"></ul>
+    </aside>
+
+    <main id="main">
+      <header id="toolbar">
+        <div class="titles">
+          <h1 id="session-title"></h1>
+          <div id="session-status" class="caption"></div>
+        </div>
+        <div class="toolbar-buttons">
+          <button id="overlay-toggle" class="icon-button"></button>
+          <button id="copy" class="icon-button"></button>
+          <button id="open-settings" class="icon-button"></button>
+        </div>
+      </header>
+
+      <section id="transcript">
+        <div id="rows"></div>
+        <div id="placeholder" hidden></div>
+      </section>
+
+      <div id="notice" class="infobar warning" hidden>
+        <span class="infobar-icon"></span>
+        <span id="notice-text" class="selectable"></span>
+        <button id="notice-close" class="icon-button small" data-t-title="关闭提示"></button>
+      </div>
+
+      <footer id="controls">
+        <div id="task" hidden>
+          <span class="ring small"></span>
+          <span id="task-message"></span>
+          <div id="task-bar" class="progress"><div></div></div>
+          <button id="task-cancel" class="link-button" data-t="取消"></button>
+        </div>
+        <div class="control-row">
+          <button id="translate-switch" class="button translate-switch"><span class="glyph">文A</span><span class="strike"></span></button>
+          <button id="listen" class="button accent"></button>
+        </div>
+      </footer>
+    </main>
+
+  </div>
+
+  <div id="dialog-layer" hidden></div>
+  <div id="toast" class="infobar error" hidden>
+    <span class="infobar-icon"></span>
+    <span id="toast-text" class="selectable"></span>
+    <button id="toast-close" class="icon-button small" data-t-title="关闭提示"></button>
+  </div>
+  <script src="common.js"></script>
+  <script src="main.js"></script>
+</body>
+</html>

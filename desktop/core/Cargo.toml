@@ -1,0 +1,20 @@
+[package]
+name = "livetrans-core"
+description = "Everything in LiveTrans that does not touch the operating system: recognition windows, sentences, translation, sessions, settings, strings."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+tokio.workspace = true
+reqwest.workspace = true
+async-trait = "0.1"
+regex = "1"
+base64 = "0.22"
+futures-util = "0.3"
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["net", "io-util", "test-util"] }

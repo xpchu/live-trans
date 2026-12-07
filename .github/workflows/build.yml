@@ -66,6 +66,84 @@ jobs:
           path: dist/LiveTrans-Setup.exe
           if-no-files-found: error
 
+  # The Rust desktop app in desktop/: tests, a check that recognition works end to end with the
+  # bundled llama-server, and the installer.
+  desktop-windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      LLAMA: b12143
+      LIVETRANS_KEY_STORE: memory  # tests never touch Credential Manager
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop
+      # Only llama-server and the libraries it loads, not the other llama.cpp tools. Needed before
+      # anything builds: tauri.windows.conf.json bundles it.
+      - name: Get llama-server (Vulkan)
+        run: |
+          curl.exe -L --fail -o "$env:RUNNER_TEMP\llama.zip" "https://github.com/ggml-org/llama.cpp/releases/download/$env:LLAMA/llama-$env:LLAMA-bin-win-vulkan-x64.zip"
+          Expand-Archive "$env:RUNNER_TEMP\llama.zip" -DestinationPath "$env:RUNNER_TEMP\llama"
+          $server = Get-ChildItem "$env:RUNNER_TEMP\llama" -Recurse -Filter llama-server.exe | Select-Object -First 1
+          New-Item -ItemType Directory -Force build\llama-desktop | Out-Null
+          Copy-Item $server.FullName build\llama-desktop\
+          # Each llama.cpp tool keeps its code in a <tool>-impl.dll; only the server's is needed.
+          Get-ChildItem "$($server.DirectoryName)\*.dll" | Where-Object { $_.Name -notlike '*-impl.dll' -or $_.Name -eq 'llama-server-impl.dll' } | Copy-Item -Destination build\llama-desktop\
+          Get-ChildItem build\llama-desktop | Format-Table Name, Length
+
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+        working-directory: desktop
+      - run: cargo test --workspace
+        working-directory: desktop
+
+      # Real recognition of synthesized speech with the 0.6B model, on the processor: the runner
+      # has no graphics card. Exit codes are the check.
+      - name: Recognize a WAV file end to end
+        timeout-minutes: 25
+        run: |
+          Add-Type -AssemblyName System.Speech
+          $wav = "$env:RUNNER_TEMP\speech.wav"
+          $voice = New-Object System.Speech.Synthesis.SpeechSynthesizer
+          $voice.SetOutputToWaveFile($wav)
+          $voice.Speak("Good morning, everyone. Today we are testing live subtitles on Windows.")
+          $voice.Dispose()
+          $hf = "https://huggingface.co/ggml-org/Qwen3-ASR-0.6B-GGUF/resolve/main"
+          curl.exe -L --fail -o "$env:RUNNER_TEMP\asr.gguf" "$hf/Qwen3-ASR-0.6B-Q8_0.gguf"
+          curl.exe -L --fail -o "$env:RUNNER_TEMP\mmproj.gguf" "$hf/mmproj-Qwen3-ASR-0.6B-Q8_0.gguf"
+          cargo run --release --example transcribe_file -- "$PWD\..\build\llama-desktop\llama-server.exe" "$env:RUNNER_TEMP\asr.gguf" "$env:RUNNER_TEMP\mmproj.gguf" $wav
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          cargo run --release --example transcribe_file -- "$PWD\..\build\llama-desktop\llama-server.exe" "$env:RUNNER_TEMP\asr.gguf" "$env:RUNNER_TEMP\mmproj.gguf" $wav English
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+        working-directory: desktop
+
+      - name: Build the installer
+        run: npx --yes @tauri-apps/cli@2 build
+        working-directory: desktop/app
+
+      - name: Collect what was built
+        run: |
+          New-Item -ItemType Directory -Force dist\desktop\LiveTrans\llama | Out-Null
+          Copy-Item desktop\target\release\bundle\nsis\*.exe dist\desktop\
+          Copy-Item desktop\target\release\livetrans.exe dist\desktop\LiveTrans\LiveTrans.exe
+          Copy-Item build\llama-desktop\* dist\desktop\LiveTrans\llama\
+          Compress-Archive dist\desktop\LiveTrans\* dist\desktop\LiveTrans-portable.zip
+          Get-ChildItem dist\desktop | Format-Table Name, Length
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LiveTrans-Desktop-Windows
+          path: |
+            dist/desktop/*.exe
+            dist/desktop/LiveTrans-portable.zip
+          if-no-files-found: error
+
   iphone:
     runs-on: macos-latest
     timeout-minutes: 45

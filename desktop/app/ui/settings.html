@@ -1,0 +1,21 @@
+<!doctype html>
+<html class="settings-window">
+<head>
+  <meta charset="utf-8">
+  <title data-t="设置">设置</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- The Mac app's Settings window (ios/LiveTransMac/MacSettingsView.swift): tabs along the top,
+       each a grouped form. -->
+  <nav id="tabs" role="tablist"></nav>
+  <div id="page" class="form"></div>
+  <div id="toast" class="infobar error" hidden>
+    <span class="infobar-icon"></span>
+    <span id="toast-text" class="selectable"></span>
+    <button id="toast-close" class="icon-button small" data-t-title="关闭提示"></button>
+  </div>
+  <script src="common.js"></script>
+  <script src="settings.js"></script>
+</body>
+</html>

@@ -11,6 +11,10 @@ xcuserdata/
 # Converted Core ML models, bundled into the iOS app at build time (ios/tools/convert_decoder.py)
 ios/Models/
 
+# The Rust desktop app (desktop/)
+desktop/target/
+desktop/app/gen/
+
 # Build folders named so that Spotlight skips the apps built in them
 *.noindex/
 # ...and the links left in their place

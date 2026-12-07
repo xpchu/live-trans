@@ -1,0 +1,9 @@
+[package]
+name = "livetrans-vad"
+description = "Silero VAD on tract, a pure-Rust ONNX runtime, with the model built in."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+tract-onnx = "0.23"

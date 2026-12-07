@@ -1,0 +1,28 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>LiveTrans Subtitles</title>
+  <link rel="stylesheet" href="overlay.css">
+</head>
+<body>
+  <!-- The Mac app's floating panel (ios/LiveTransMac/FloatingPanel.swift): a rounded translucent
+       black panel, a capsule at the top to drag it by, and a round close button on hover. -->
+  <div id="frame">
+    <div id="capsule"></div>
+    <button id="close" data-t-title="关闭悬浮字幕"></button>
+    <div id="lines"></div>
+    <div id="message" hidden></div>
+  </div>
+  <div class="edge n" data-edge="North"></div>
+  <div class="edge s" data-edge="South"></div>
+  <div class="edge w" data-edge="West"></div>
+  <div class="edge e" data-edge="East"></div>
+  <div class="edge nw" data-edge="NorthWest"></div>
+  <div class="edge ne" data-edge="NorthEast"></div>
+  <div class="edge sw" data-edge="SouthWest"></div>
+  <div class="edge se" data-edge="SouthEast"></div>
+  <script src="common.js"></script>
+  <script src="overlay.js"></script>
+</body>
+</html>
