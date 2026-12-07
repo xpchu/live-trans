@@ -1,11 +1,28 @@
 # On a version tag (v1.2.3): builds and tests every app with that version, then makes a draft
 # GitHub Release with the Mac disk image, the iPhone .ipa, the Windows installer and portable zip,
 # and the Android APK. Nothing is published: check the draft and publish it on GitHub.
+#
+# Run by hand (Actions > Release > Run workflow) to build one platform again for a release that
+# exists already, for instance after a fix to that platform's packaging. Its files replace the
+# old ones and SHA256SUMS.txt is made again over all of them. The apps are built from the branch
+# the run is started on, so only do this while it holds the same app code as the tag.
 name: Release
 
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "The release's tag, such as v0.1.0"
+        required: true
+        type: string
+      apps:
+        description: "What to build"
+        required: true
+        type: choice
+        options: [all, apple, windows, android]
+        default: all
 
 permissions:
   contents: read
@@ -15,28 +32,33 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
     steps:
       - id: version
         env:
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           version="${TAG#v}"
           echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' \
             || { echo "::error::$TAG is not v<major>.<minor>.<patch>[-<pre-release>]"; exit 1; }
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
   apple:
     needs: version
+    if: (inputs.apps || 'all') == 'all' || inputs.apps == 'apple'
     uses: ./.github/workflows/apple.yml
     with:
       version: ${{ needs.version.outputs.version }}
   windows:
     needs: version
+    if: (inputs.apps || 'all') == 'all' || inputs.apps == 'windows'
     uses: ./.github/workflows/windows.yml
     with:
       version: ${{ needs.version.outputs.version }}
   android:
     needs: version
+    if: (inputs.apps || 'all') == 'all' || inputs.apps == 'android'
     uses: ./.github/workflows/android.yml
     with:
       version: ${{ needs.version.outputs.version }}
@@ -49,6 +71,8 @@ jobs:
 
   draft:
     needs: [version, apple, windows, android]
+    # Also when some apps were skipped on purpose (a run by hand), never when one failed.
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') }}
     runs-on: ubuntu-latest
     # The only job that may write: the release, and the files' provenance.
     permissions:
@@ -58,7 +82,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      TAG: ${{ github.ref_name }}
+      TAG: ${{ needs.version.outputs.tag }}
       VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -68,11 +92,6 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      - name: Checksums
-        working-directory: dist
-        run: |
-          sha256sum -- * > SHA256SUMS.txt
-          cat SHA256SUMS.txt
       # Signed build provenance for each file (gh attestation verify). GitHub keeps attestations
       # for private repositories only on Enterprise Cloud, so while this repository is private the
       # step may fail without stopping the release; once it is public it must succeed.
@@ -86,6 +105,22 @@ jobs:
             dist/*.zip
             dist/*.apk
             dist/*.ipa
+      # A run that builds only some apps keeps the release's other files, so the checksums cover all.
+      # After the provenance step, which vouches only for what this run built.
+      - name: Files already in the release
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release download "$TAG" --dir "$RUNNER_TEMP/old" --skip-existing
+            for f in "$RUNNER_TEMP"/old/*; do
+              name="$(basename "$f")"
+              [ "$name" = SHA256SUMS.txt ] || [ -e "dist/$name" ] || cp "$f" dist/
+            done
+          fi
+      - name: Checksums
+        working-directory: dist
+        run: |
+          sha256sum -- * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
       - name: Make the draft release
         run: |
           ls -l dist
@@ -93,7 +128,10 @@ jobs:
           prerelease=""
           case "$VERSION" in *-*) prerelease=--prerelease ;; esac
           if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "A release for $TAG exists already: replacing its files."
+            echo "A release for $TAG exists already: replacing its files and notes."
+            gh api "repos/$GH_REPO/releases/generate-notes" -f tag_name="$TAG" --jq .body > "$RUNNER_TEMP/generated.md"
+            printf '\n%s\n' "$(cat "$RUNNER_TEMP/generated.md")" >> "$RUNNER_TEMP/notes.md"
+            gh release edit "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
           else
             gh release create "$TAG" --draft $prerelease --verify-tag --title "LiveTrans $VERSION" \
               --notes-file "$RUNNER_TEMP/notes.md" --generate-notes
