@@ -10,9 +10,9 @@ Audio never leaves the device. Only the recognized text is sent, and only to the
   <img src="docs/screenshots/mac.png" width="100%" alt="LiveTrans on a Mac in full screen, with floating subtitles over it">
 </p>
 <p align="center">
-  <img src="docs/screenshots/windows.png" width="70%" alt="The Windows app">
+  <img src="docs/screenshots/windows.png" width="66%" alt="The Windows app">
   &nbsp;
-  <img src="docs/screenshots/android.png" width="22%" alt="The Android app">
+  <img src="docs/screenshots/android.png" width="26%" alt="The Android app">
 </p>
 
 | | Mac | iPhone | Windows | Android |
