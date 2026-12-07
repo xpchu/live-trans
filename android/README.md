@@ -56,6 +56,32 @@ JAVA_HOME=… ./gradlew assembleDebug -PnativeAbis=arm64-v8a,x86_64    # also fo
 `build-native.sh` downloads llama.cpp `b12143` (the tag the desktop build uses) into
 `native/third_party/`, with Vulkan-Headers and SPIRV-Headers for the Vulkan backend.
 
+### Signing a release
+
+`assembleRelease` signs with the debug key, so a build from this computer installs for testing.
+The release workflow (`.github/workflows/release.yml`, on a `v*` tag) signs with the project's
+release key instead, and stops if the key is missing; a release is never signed with the debug key.
+`app/build.gradle.kts` uses the release key whenever these are in the environment:
+`ANDROID_KEYSTORE` (the keystore file), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and
+`ANDROID_KEY_PASSWORD`.
+
+To set up a key for a fork, once (keep the keystore and its password safe and out of the
+repository: every update of the app must be signed with the same key):
+
+```
+keytool -genkeypair -v -storetype PKCS12 -keystore livetrans-release.p12 -alias livetrans \
+    -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=LiveTrans"
+base64 -i livetrans-release.p12 | gh secret set ANDROID_KEYSTORE_BASE64
+gh secret set ANDROID_KEYSTORE_PASSWORD   # asks for the password given to keytool
+gh secret set ANDROID_KEY_ALIAS --body livetrans
+gh secret set ANDROID_KEY_PASSWORD        # the same password (PKCS12 has one for both)
+```
+
+`keytool -list -v -keystore livetrans-release.p12` shows the certificate's SHA-256 fingerprint,
+which `apksigner verify --print-certs` prints for a signed APK. To sign a release build here:
+`ANDROID_KEYSTORE=$PWD/livetrans-release.p12 ANDROID_KEYSTORE_PASSWORD=… ANDROID_KEY_ALIAS=livetrans
+ANDROID_KEY_PASSWORD=… ./gradlew assembleRelease`. CI builds of other pushes use the debug key.
+
 ## NPU and GPU
 
 Qwen3-ASR can run on the Snapdragon NPU (Hexagon, through FastRPC), on a GPU (OpenCL on Adreno,

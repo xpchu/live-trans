@@ -18,9 +18,22 @@ android {
         applicationId = "app.livetrans"
         minSdk = 29 // AudioPlaybackCaptureConfiguration
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        // CI passes the release tag's version: -PversionName=1.2.3 -PversionCode=1002003.
+        versionCode = (project.findProperty("versionCode") as String?)?.toInt() ?: 1
+        versionName = project.findProperty("versionName") as String? ?: "0.1.0"
         ndk { abiFilters += nativeAbis }
+    }
+
+    // The release key, when ANDROID_KEYSTORE (a keystore file) and the three settings beside it are
+    // in the environment, as in the release workflow; see README.md. Without them a release build is
+    // signed with the debug key so that it installs for testing; those are not for distribution.
+    val releaseKey = System.getenv("ANDROID_KEYSTORE")?.takeIf { it.isNotEmpty() }?.let { path ->
+        signingConfigs.create("release") {
+            storeFile = file(path)
+            storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+            keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+        }
     }
 
     buildTypes {
@@ -28,8 +41,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Signed with the debug key so it installs for testing; a real release needs its own key.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = releaseKey ?: signingConfigs.getByName("debug")
         }
     }
     buildFeatures {
