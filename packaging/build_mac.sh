@@ -3,6 +3,7 @@
 # requirements.txt and requirements-build.txt installed.
 set -e
 cd "$(dirname "$0")/.."
+packaging/build_helpers.sh
 python -m PyInstaller --noconfirm --clean --distpath dist --workpath build/pyinstaller packaging/livetrans.spec
 rm -f dist/LiveTrans.dmg
 staging=$(mktemp -d)

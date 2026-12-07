@@ -43,6 +43,7 @@ class State:
         self.can_choose_input = False
         self.can_translate = False
         self.can_choose_asr = False
+        self.can_choose_engine = False  # the Neural Engine is there as well as the GPU
         self.commands = queue.SimpleQueue()  # (name, value) for the worker to carry out
         self.cleanups = []  # things that must not outlive the process, such as a server
         self.interactive = True  # there is a window where settings can be corrected
@@ -181,28 +182,33 @@ class Pipeline:
     def _load_backend(self, size):
         from .asr import make_backend
 
-        name, download = ASR_MODELS[self.args.asr_backend][size]
+        kind = self.state.current["asr_engine"]
+        name, download = ASR_MODELS[kind][size]
         name = self.args.asr_model or name
-        message = tr("正在加载语音识别模型 {size}（首次使用要下载约 {download}，请稍候）…", size=size.upper(), download=download)
+        if kind == "ane":
+            message = tr("正在加载语音识别模型 {size}（首次使用要为神经网络引擎编译，约需 1 分钟）…", size=size.upper())
+        else:
+            message = tr("正在加载语音识别模型 {size}（首次使用要下载约 {download}，请稍候）…", size=size.upper(), download=download)
         self.state.set_live_translation(message)
-        print(f"正在加载语音识别模型 {name}", file=sys.stderr, flush=True)
-        backend = make_backend(
-            self.args.asr_backend, name, self.args.llama_server, self.state.cleanups.append
-        )
+        print(f"正在加载语音识别模型 {name}（{kind}）", file=sys.stderr, flush=True)
+        backend = make_backend(kind, name, self.args.llama_server, self.state.cleanups.append)
         self.state.set_live_translation("")
+        self.state.set_current("asr", self.args.asr_model or ASR_LABELS[kind])
         return backend
 
-    def _switch_model(self, size):
-        """The current model keeps its place until the new one is known to work."""
+    def _switch_model(self, key, value):
+        """For a change of model size or engine. The current model keeps its place until the
+        new one is known to work."""
         self._finish_utterance()
-        previous = self.state.current["asr_size"]
-        self.state.set_current("asr_size", size)
+        previous = self.state.current[key]
+        self.state.set_current(key, value)
+        size = self.state.current["asr_size"]
         try:
             backend = self._load_backend(size)
         except Exception as e:  # a failed download or load can raise almost anything
             traceback.print_exc()
             self.state.set_live_translation("")
-            self.state.set_current("asr_size", previous)
+            self.state.set_current(key, previous)
             self.state.set_notice(tr("无法加载模型 {size}：{error}", size=size.upper(), error=e), seconds=ERROR_NOTICE_SECONDS)
             return
         self.backend.shutdown()
@@ -381,8 +387,8 @@ class Pipeline:
                     self.mic.device = previous
                     self.state.set_current("device", previous)
                     self.mic.start()
-        elif name == "asr_size":
-            self._switch_model(value)
+        elif name in ("asr_size", "asr_engine"):
+            self._switch_model(name, value)
         elif name == "language":
             self._finish_utterance()
             self.engine.set_language(value)
@@ -449,6 +455,19 @@ class Pipeline:
             self.translator.update_partial(live if wanted else "")
 
 
+ASR_LABELS = {"mlx": "MLX 5-bit", "ane": "Core ML int8 (Neural Engine)", "llama": "llama.cpp Q8"}
+
+
+def neural_engine_available():
+    """Apple Silicon and macOS 15, which the models' state (their KV cache) needs."""
+    if sys.platform != "darwin" or platform.machine() != "arm64":
+        return False
+    try:
+        return int(platform.mac_ver()[0].split(".")[0]) >= 15
+    except ValueError:
+        return False
+
+
 def parse_args():
     parser = argparse.ArgumentParser(prog="livetrans", description="实时字幕翻译")
     parser.add_argument("--source", choices=["mic", "system", "both"], help="听什么：麦克风、电脑声音、两者都听")
@@ -457,8 +476,10 @@ def parse_args():
     parser.add_argument("--file", help="用音频文件代替麦克风，按实时速度播放（用于测试）")
     parser.add_argument("--language", help="源语言代码，如 en、ja、auto")
     parser.add_argument("--target", help="目标语言，如 简体中文")
-    default_backend = "mlx" if sys.platform == "darwin" and platform.machine() == "arm64" else "llama"
-    parser.add_argument("--asr-backend", choices=["mlx", "llama"], default=default_backend, help=f"语音识别方式，默认 {default_backend}")
+    parser.add_argument(
+        "--asr-backend", choices=["mlx", "ane", "llama"],
+        help="语音识别方式：mlx（GPU）、ane（神经网络引擎）、llama（llama.cpp）。Apple 芯片的 Mac 默认用设置里选的，其他电脑默认 llama",
+    )
     parser.add_argument("--asr-model", help="语音识别模型，默认用所选方式的量化版 1.7B")
     parser.add_argument("--llama-server", help="llama-server 的路径，默认从 PATH 查找")
     default_ui = "mac" if sys.platform == "darwin" else "qt"
@@ -489,6 +510,12 @@ def parse_args():
     args.mic = args.source in ("mic", "both") if args.source else settings["mic"]
     args.system_audio = args.source in ("system", "both") if args.source else settings["system_audio"]
     args.asr_size = settings["asr_size"]
+    args.can_choose_engine = args.asr_backend is None and not args.asr_model and neural_engine_available()
+    if args.asr_backend is None:
+        if neural_engine_available() and settings["asr_engine"] == "ane":
+            args.asr_backend = "ane"
+        else:
+            args.asr_backend = "mlx" if sys.platform == "darwin" and platform.machine() == "arm64" else "llama"
     args.claude_models = settings["claude_models"]
     args.thinking = args.effort or settings["thinking"]
     args.openai_thinking = args.effort or settings["openai_thinking"]
@@ -520,6 +547,7 @@ def main():
     state.can_choose_input = not args.file
     state.can_translate = not args.no_translate
     state.can_choose_asr = not args.asr_model
+    state.can_choose_engine = args.can_choose_engine
     state.interactive = not args.no_overlay
     state.current = {
         "mic": args.mic,
@@ -540,7 +568,8 @@ def main():
         "openai_model": args.openai_model,
         "openai_base_url": args.openai_base_url,
         "asr_size": args.asr_size,
-        "asr": args.asr_model or ("MLX 5-bit" if args.asr_backend == "mlx" else "llama.cpp Q8"),
+        "asr_engine": args.asr_backend,
+        "asr": args.asr_model or ASR_LABELS[args.asr_backend],
     }
     if args.translate and state.interactive:
         from .translation_providers import is_configured

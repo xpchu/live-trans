@@ -18,7 +18,10 @@ for package in packages:
     datas += package_datas
     binaries += package_binaries
     hiddenimports += package_imports
-if not MAC:
+if MAC:
+    # Put there by build_helpers.sh, which build_mac.sh runs first.
+    binaries.append((str(ROOT / "build/helpers/*"), "helpers"))
+else:
     # Put there by build_windows.bat.
     binaries.append((str(ROOT / "build/llama/*"), "llama"))
 

@@ -252,6 +252,7 @@ class SubtitleController:
                 lambda value: self.choose_runtime("device", value), can_input,
             ),
             runtime("识别模型", "asr_size", self.state.can_choose_asr),
+            *([runtime("运行在", "asr_engine")] if self.state.can_choose_engine else []),
             Action(
                 "继续识别" if current.get("paused") else "暂停识别",
                 lambda: self.state.send("paused", not current.get("paused")),
@@ -316,7 +317,12 @@ class SubtitleController:
                     "本地模型", OPTIONS["asr_size"], current.get("asr_size"),
                     lambda v: self.choose_runtime("asr_size", v), self.state.can_choose_asr, segmented=True,
                 ),
-            ], "两种都在本机运行。首次使用某个模型时要下载，切换时字幕会暂停片刻。"),
+                *([Choice(
+                    "运行在", OPTIONS["asr_engine"], current.get("asr_engine"),
+                    lambda v: self.choose_runtime("asr_engine", v),
+                )] if self.state.can_choose_engine else []),
+            ], "都在本机运行。神经网络引擎耗电约为 GPU 的三分之一，适合用电池时。切换时字幕会暂停片刻。"
+               if self.state.can_choose_engine else "两种都在本机运行。首次使用某个模型时要下载，切换时字幕会暂停片刻。"),
             Group("系统权限", [
                 Button(title, "打开", lambda url=url: self.open_url(url)) for title, url in PRIVACY_LINKS
             ], "没有声音或听不到电脑声音时，到这里确认已经允许本程序。"),
@@ -544,8 +550,10 @@ class SubtitleController:
     def save(self):
         # A model that failed to load must not be the one tried at the next start.
         size = self.state.current.get("asr_size") or self.settings["asr_size"]
+        # Not one given on the command line, or llama.cpp where there is no choice.
+        engine = self.state.current.get("asr_engine") if self.state.can_choose_engine else self.settings["asr_engine"]
         models = self.state.current.get("claude_models") or self.settings["claude_models"]
         save_settings(
-            {**self.settings, "asr_size": size, "claude_models": models, "frame": list(self.frame_tuple())},
+            {**self.settings, "asr_size": size, "asr_engine": engine, "claude_models": models, "frame": list(self.frame_tuple())},
             self.settings_path,
         )

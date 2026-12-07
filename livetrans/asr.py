@@ -33,6 +33,10 @@ def make_backend(kind, model, llama_server=None, on_started=None):
         from .asr_mlx import MlxBackend
 
         return MlxBackend(model)
+    if kind == "ane":
+        from .asr_ane import AneBackend
+
+        return AneBackend(model, on_started)
     from .asr_llama import LlamaBackend
 
     return LlamaBackend(model, llama_server, on_started)

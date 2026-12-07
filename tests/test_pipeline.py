@@ -115,8 +115,9 @@ class FakeBackend:
 def model_pipeline(monkeypatch, make_backend):
     monkeypatch.setattr("livetrans.asr.make_backend", make_backend)
     p = pipeline()
-    p.args = SimpleNamespace(file=None, asr_backend="mlx", asr_model=None, llama_server=None)
+    p.args = SimpleNamespace(file=None, asr_model=None, llama_server=None)
     p.state.current["asr_size"] = "1.7b"
+    p.state.current["asr_engine"] = "mlx"
     p.backend = p.engine.backend = FakeBackend()
     return p
 
@@ -152,6 +153,31 @@ def test_model_that_fails_to_load_leaves_the_current_one_working(monkeypatch):
     assert p.state.current["asr_size"] == "1.7b"
     assert "no network" in p.state.notice
     assert p.state.live_translation == ""
+
+
+def test_switching_engine_loads_the_same_size_on_the_neural_engine(monkeypatch):
+    loaded = []
+
+    def make_backend(kind, name, _server, _on_started):
+        loaded.append((kind, name))
+        return FakeBackend()
+
+    p = model_pipeline(monkeypatch, make_backend)
+    p._carry_out("asr_engine", "ane")
+    assert loaded == [("ane", "qwen3-asr-1.7b")]
+    assert p.state.current["asr_engine"] == "ane"
+    assert "Neural Engine" in p.state.current["asr"]
+
+
+def test_engine_that_fails_to_load_is_not_kept(monkeypatch):
+    def make_backend(*_):
+        raise RuntimeError("no models")
+
+    p = model_pipeline(monkeypatch, make_backend)
+    old = p.backend
+    p._carry_out("asr_engine", "ane")
+    assert p.backend is old and p.state.current["asr_engine"] == "mlx"
+    assert "no models" in p.state.notice
 
 
 class RecordingTranslator:

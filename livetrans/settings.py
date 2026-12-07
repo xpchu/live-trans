@@ -32,7 +32,14 @@ ASR_MODELS = {
         "0.6b": ("ggml-org/Qwen3-ASR-0.6B-GGUF:Q8_0", "1GB"),
         "1.7b": ("ggml-org/Qwen3-ASR-1.7B-GGUF:Q8_0", "2.5GB"),
     },
+    # Folders in SETTINGS_DIR/ane-models, from ios/tools/convert_all.py. Nothing downloads them yet.
+    "ane": {
+        "0.6b": ("qwen3-asr-0.6b", "1GB"),
+        "1.7b": ("qwen3-asr-1.7b", "2.5GB"),
+    },
 }
+# Where the recognizer runs on an Apple Silicon Mac. Elsewhere it is always llama.cpp.
+MAC_ENGINES = ("mlx", "ane")
 
 # (menu label, value) for every setting that has a fixed list of choices.
 OPTIONS = {
@@ -56,6 +63,7 @@ OPTIONS = {
     ],
     "ui_language": [("跟随系统", "auto"), ("简体中文", "zh"), ("English", "en")],
     "asr_size": [("0.6B（更快）", "0.6b"), ("1.7B（更准）", "1.7b")],
+    "asr_engine": [("GPU（更快）", "mlx"), ("神经网络引擎（省电）", "ane")],
     "provider": [("Claude", "claude"), ("OpenAI 兼容接口", "openai")],
     "opacity": [("10%", 0.1), ("30%", 0.3), ("50%", 0.5), ("65%", 0.65), ("80%", 0.8), ("不透明", 1.0)],
     "font_size": [("小", 20), ("较小", 24), ("中", 28), ("大", 34), ("特大", 42)],
@@ -71,6 +79,7 @@ DEFAULTS = {
     "thinking": THINKING_OFF,
     "openai_thinking": THINKING_OFF,
     "asr_size": "1.7b",
+    "asr_engine": "mlx",
     "provider": "claude",
     "openai_model": "",
     "openai_base_url": "",
