@@ -1,5 +1,10 @@
-# Tests and builds every app on each push and pull request. The Windows installer and an Android
+# Tests and builds the apps on each push and pull request. The Windows installer and an Android
 # APK signed with the debug key (for testing only) appear under "Artifacts" on each run's page.
+#
+# Only the apps whose code changed are built: ios/ for the Mac and iPhone apps, desktop/ for
+# Windows and Android (whose Rust code builds on desktop/core), android/ for Android. A change to
+# the workflows builds everything; a change to the docs alone builds nothing. Run it by hand to
+# build everything anyway.
 name: CI
 
 on:
@@ -17,9 +22,56 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      apple: ${{ steps.changes.outputs.apple }}
+      windows: ${{ steps.changes.outputs.windows }}
+      android: ${{ steps.changes.outputs.android }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: changes
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          all() { echo "apple=true" >> "$GITHUB_OUTPUT"; echo "windows=true" >> "$GITHUB_OUTPUT"; echo "android=true" >> "$GITHUB_OUTPUT"; exit 0; }
+          # What this push or pull request changed, compared with where it started.
+          case "$EVENT" in
+            pull_request) base="$PR_BASE" ;;
+            push)
+              base="$BEFORE"
+              # A new branch has no "before": compare with where it left main.
+              if [ -z "$base" ] || [ "$base" = 0000000000000000000000000000000000000000 ]; then
+                base="$(git merge-base origin/main HEAD 2>/dev/null || true)"
+              fi ;;
+            *) all ;;
+          esac
+          if [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then all; fi
+          files="$(git diff --name-only "$base" HEAD)"
+          echo "$files"
+          if [ -z "$files" ]; then all; fi
+          has() { echo "$files" | grep -Eq "$1" && echo true || echo false; }
+          if [ "$(has '^\.github/')" = true ]; then all; fi
+          desktop="$(has '^desktop/')"
+          echo "apple=$(has '^ios/')" >> "$GITHUB_OUTPUT"
+          echo "windows=$desktop" >> "$GITHUB_OUTPUT"
+          if [ "$desktop" = true ]; then echo "android=true"; else echo "android=$(has '^android/')"; fi >> "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+
   apple:
+    needs: changes
+    if: needs.changes.outputs.apple == 'true'
     uses: ./.github/workflows/apple.yml
   windows:
+    needs: changes
+    if: needs.changes.outputs.windows == 'true'
     uses: ./.github/workflows/windows.yml
   android:
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
     uses: ./.github/workflows/android.yml
