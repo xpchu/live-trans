@@ -204,7 +204,8 @@ mod tests {
     #[test]
     fn prompt_is_the_same_as_the_swift_one() {
         // The Swift source is the reference; this catches the two drifting apart.
-        let swift = include_str!("../../../../ios/LiveTransCore/Sources/LiveTransCore/Translation.swift");
+        // Git on Windows may check the file out with CRLF line ends; rustc reads its own sources as LF.
+        let swift = include_str!("../../../../ios/LiveTransCore/Sources/LiveTransCore/Translation.swift").replace("\r\n", "\n");
         let start = swift.find("You translate live speech").unwrap();
         let end = swift[start..].find("\n    \"\"\"").unwrap();
         let expected: String = swift[start..start + end]
