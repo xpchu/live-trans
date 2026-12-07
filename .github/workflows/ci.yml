@@ -19,7 +19,7 @@ concurrency:
 jobs:
   apple:
     uses: ./.github/workflows/apple.yml
-  desktop-windows:
+  windows:
     uses: ./.github/workflows/windows.yml
   android:
     uses: ./.github/workflows/android.yml

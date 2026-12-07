@@ -13,3 +13,12 @@ None of them include a speech model or an API key: the model is downloaded the f
 - **Mac:** Open the disk image and drag LiveTrans to Applications. The app has no paid Apple signature, so the first launch is blocked: open System Settings > Privacy & Security and click "Open Anyway". LiveTrans asks for the microphone, and for Screen & System Audio Recording when it listens to other apps.
 - **Windows:** Run the installer. It is not signed either, so when SmartScreen warns you, choose "More info" > "Run anyway". Or unpack the portable zip and run `LiveTrans.exe`.
 - **Android:** Open the APK on the phone and allow installing from that source.
+
+## Checking the files
+
+`SHA256SUMS.txt` lists each file's SHA-256 checksum. In the folder with the downloads:
+
+- Mac or Linux: `shasum -a 256 -c SHA256SUMS.txt --ignore-missing`
+- Windows (PowerShell): `Get-FileHash .\LiveTrans-{{VERSION}}-windows-x64-setup.exe` and compare the hash with the line in `SHA256SUMS.txt`
+
+Each file also has a signed build provenance attestation from GitHub Actions, which shows that it was built by this repository's release workflow from this tag. With the [GitHub CLI](https://cli.github.com/): `gh attestation verify LiveTrans-{{VERSION}}-mac-arm64.dmg -R xpchu/live-trans` (likewise for the other files).

@@ -30,7 +30,7 @@ jobs:
     uses: ./.github/workflows/apple.yml
     with:
       version: ${{ needs.version.outputs.version }}
-  desktop-windows:
+  windows:
     needs: version
     uses: ./.github/workflows/windows.yml
     with:
@@ -41,24 +41,51 @@ jobs:
     with:
       version: ${{ needs.version.outputs.version }}
       snapdragon: true
-    secrets: inherit
+    # Only the release key, not every secret.
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
 
   draft:
-    needs: [version, apple, desktop-windows, android]
+    needs: [version, apple, windows, android]
     runs-on: ubuntu-latest
+    # The only job that may write: the release, and the files' provenance.
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       TAG: ${{ github.ref_name }}
       VERSION: ${{ needs.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
           merge-multiple: true
+      - name: Checksums
+        working-directory: dist
+        run: |
+          sha256sum -- * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      # Signed build provenance for each file (gh attestation verify). GitHub keeps attestations
+      # for private repositories only on Enterprise Cloud, so while this repository is private the
+      # step may fail without stopping the release; once it is public it must succeed.
+      - name: Build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        continue-on-error: ${{ github.event.repository.private }}
+        with:
+          subject-path: |
+            dist/*.dmg
+            dist/*.exe
+            dist/*.zip
+            dist/*.apk
       - name: Make the draft release
         run: |
           ls -l dist

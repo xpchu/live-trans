@@ -23,13 +23,15 @@ jobs:
         -clonedSourcePackagesDirPath build/spm -derivedDataPath build/dd
         -skipPackagePluginValidation -skipMacroValidation
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Xcode
         run: |
           xcodebuild -version
           # MLX's Metal shaders need the Metal toolchain, a separate download since Xcode 26.
           xcodebuild -downloadComponent MetalToolchain || true
-      - uses: actions/cache@v4
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             build/spm
@@ -51,7 +53,9 @@ jobs:
 
       # Signed ad hoc: CI has no Apple team or provisioning profile, so the entitlements leave out
       # keychain-access-groups, and KeyStore (Settings.swift) falls back to the file keychain.
-      # Only these command line settings differ from a developer's build in Xcode.
+      # Without the hardened runtime: with it, an ad hoc signed app may load only system libraries
+      # (no Team ID to match), and on macOS 15 it needs the libswiftCompatibilitySpan.dylib it
+      # bundles. Only these command line settings differ from a developer's build in Xcode.
       - name: Build the Mac app for release
         if: inputs.version != ''
         env:
@@ -64,7 +68,7 @@ jobs:
           $XCODEBUILD -scheme LiveTransMac -configuration Release -destination generic/platform=macOS \
             ARCHS=arm64 MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
             CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
-            CODE_SIGN_ENTITLEMENTS="$entitlements" build
+            CODE_SIGN_ENTITLEMENTS="$entitlements" ENABLE_HARDENED_RUNTIME=NO build
       - name: Check and package it
         if: inputs.version != ''
         env:
@@ -84,7 +88,7 @@ jobs:
           ln -s /Applications dist/image/Applications
           hdiutil create -volname LiveTrans -srcfolder dist/image -fs HFS+ -format UDZO -ov "dist/LiveTrans-$VERSION-mac-arm64.dmg"
           ls -l dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: inputs.version != ''
         with:
           name: mac
