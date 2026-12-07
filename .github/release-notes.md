@@ -14,7 +14,7 @@ None of them include a speech model or an API key: the model is downloaded the f
 - **Mac:** Open the disk image and drag LiveTrans to Applications. The app has no paid Apple signature, so the first launch is blocked: open System Settings > Privacy & Security and click "Open Anyway". LiveTrans asks for the microphone, and for Screen & System Audio Recording when it listens to other apps.
 - **Windows:** Run the installer. It is not signed either, so when SmartScreen warns you, choose "More info" > "Run anyway". Or unpack the portable zip and run `LiveTrans.exe`.
 - **Android:** Open the APK on the phone and allow installing from that source.
-- **iPhone:** The .ipa is unsigned. Install it with a sideloading tool such as [AltStore](https://altstore.io) or [Sideloadly](https://sideloadly.io), which signs it with your own Apple ID. With a free Apple ID the signature lasts 7 days, so the app has to be refreshed weekly: AltStore does this by itself while AltServer runs on a computer on the same Wi-Fi, and [SideStore](https://sidestore.io) does it on the phone alone after a one-time setup. A free Apple ID can sideload up to 3 apps. Or build it with Xcode as described in the README.
+- **iPhone:** The .ipa is unsigned. Install it with a sideloading tool such as [AltStore](https://altstore.io), [SideStore](https://sidestore.io) or [Sideloadly](https://sideloadly.io), which signs it with your own Apple ID. With a free Apple ID the signature lasts 7 days, so the app has to be refreshed weekly: AltStore does this by itself while AltServer runs on a computer on the same Wi-Fi, and SideStore does it on the phone alone after a one-time setup. A free Apple ID can sideload up to 3 apps. Or build it with Xcode as described in the README.
 
 ## Checking the files
 

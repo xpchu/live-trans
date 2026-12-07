@@ -31,7 +31,7 @@
 - **Mac：** 打开磁盘映像，把 LiveTrans 拖进“应用程序”。这个 app 没有付费的苹果签名，第一次打开会被拦下：到“系统设置 > 隐私与安全性”里点“仍要打开”。LiveTrans 会请求麦克风权限，听其他 app 时还会请求“录屏与系统录音”权限。
 - **Windows：** 运行 `LiveTrans-x.y.z-windows-x64-setup.exe`。同样没有签名，SmartScreen 弹出警告时，点“更多信息”>“仍要运行”。另外也提供免安装的 zip。
 - **安卓：** 在手机上打开 APK，并允许从该来源安装。LiveTrans 会请求麦克风、通知（在后台听时用）、显示在其他应用上层（悬浮字幕）权限；听其他 app 时还会请求录制屏幕，但只用其中的声音。
-- **iPhone：** `.ipa` 没有签名，需要用 [AltStore](https://altstore.io) 或 [Sideloadly](https://sideloadly.io) 这类侧载工具安装，它会用你自己的 Apple ID 签名。免费 Apple ID 的签名只有 7 天，所以每周要续签一次：AltStore 在同一 Wi-Fi 下的电脑上运行着 AltServer 时会自动续签；[SideStore](https://sidestore.io) 做过一次设置后，只在手机上就能续签。一个免费 Apple ID 最多同时侧载 3 个 app。也可以用 Mac 自己编译，见[编译](#编译)。
+- **iPhone：** `.ipa` 没有签名，需要用 [AltStore](https://altstore.io)、[SideStore](https://sidestore.io) 或 [Sideloadly](https://sideloadly.io) 这类侧载工具安装，它会用你自己的 Apple ID 签名。免费 Apple ID 的签名只有 7 天，所以每周要续签一次：AltStore 在同一 Wi-Fi 下的电脑上运行着 AltServer 时会自动续签；SideStore 做过一次设置后，只在手机上就能续签。一个免费 Apple ID 最多同时侧载 3 个 app。也可以用 Mac 自己编译，见[编译](#编译)。
 
 ## 使用
 
