@@ -1,175 +1,84 @@
-# live-trans
+# LiveTrans
 
 English | [简体中文](README.zh-CN.md)
 
-Live subtitle translation for Mac and Windows. Voice activity detection splits speech into utterances, a quantized Qwen3-ASR model (0.6B or 1.7B) recognizes them as they are spoken, and Claude or any OpenAI-compatible service translates them. Results appear in an always-on-top subtitle window and in the terminal.
+Live subtitles and translation for Mac, iPhone, Windows and Android. LiveTrans listens to the microphone or to the sound your device is playing, recognizes speech on the device with [Qwen3-ASR](https://huggingface.co/Qwen/Qwen3-ASR-1.7B) as it is spoken, and translates each sentence with Claude, any OpenAI-compatible service, or an offline model. Subtitles are kept in sessions, like the conversations of a chat app, and can float above other apps while you watch a video or join a call.
 
-| | Mac (Apple silicon) | Windows |
+Audio never leaves the device. Only the recognized text is sent, and only to the translation service you choose.
+
+| | Mac | iPhone | Windows | Android |
+|---|---|---|---|---|
+| App | SwiftUI | SwiftUI | Rust + Tauri | Kotlin + Rust |
+| Recognition | GPU (MLX) or Neural Engine | Neural Engine | GPU (llama.cpp, Vulkan) or CPU | Snapdragon NPU, GPU or CPU (llama.cpp) |
+| Listens to | Microphone, other apps (all or chosen ones), or both | Microphone | Microphone, computer sound, or both | Microphone, other apps' sound, or both |
+| Offline translation | macOS translation (macOS 26) | iOS translation (iOS 26) | Qwen3.5 2B / 4B, or any GGUF model | ML Kit |
+| Floating subtitles | Panel above full-screen videos | Picture in Picture | Always-on-top window | Overlay above other apps |
+| Requires | macOS 15, Apple silicon | iOS 18 | Windows 10/11, 64-bit | Android 10 |
+
+## Install
+
+Download the app for your system from the [Releases](../../releases) page. None of them include a speech model or an API key: the model is downloaded the first time you start listening, and a key is entered in Settings.
+
+- **Mac:** Open the disk image and drag LiveTrans to Applications. The app has no paid Apple signature, so the first launch is blocked: open System Settings > Privacy & Security and click "Open Anyway". LiveTrans asks for the microphone, and for Screen & System Audio Recording when it listens to other apps.
+- **Windows:** Run `LiveTrans_x.y.z_x64-setup.exe`. It is not signed either, so when SmartScreen warns you, choose "More info" > "Run anyway". A portable zip is also provided.
+- **Android:** Open the APK on the phone and allow installing from that source. LiveTrans asks for the microphone, for notifications (while it listens in the background), for displaying over other apps (floating subtitles) and, to hear other apps, for recording the screen; only the sound is used.
+- **iPhone:** There is no download; build it with a Mac as described under [Building](#building).
+
+## Using it
+
+Press **Start Listening**. The first time, LiveTrans offers to download the speech model; afterwards subtitles appear as people speak, the original text small and the translation large below it. The unfinished sentence keeps updating and is settled when the sentence ends.
+
+- **Sessions:** Each session keeps its subtitles and is its own translation context, so the translator knows what was said before. Start a new one when the topic changes; open an old one to carry on.
+- **Translation switch:** The button beside Start Listening turns translation on and off, also while listening, for subtitles in the original language only.
+- **Floating subtitles:** The toolbar button shows the latest lines above other apps. Right-click (on Android, use the app) for the source, model, languages, appearance and more.
+- **Settings:** Speech and target languages, what to listen to, the recognition model, the translation service and its key, and the floating subtitles' look.
+
+### Speech models
+
+| | Model | Download |
 |---|---|---|
-| Speech recognition | MLX 5-bit, runs locally | llama.cpp Q8, runs locally |
-| Computer audio | Core Audio process tap (macOS 14.2+, otherwise ScreenCaptureKit) | WASAPI loopback |
-| Subtitle window | Native window | Qt |
+| Mac, GPU | Qwen3-ASR 0.6B (4-bit) or 1.7B (8-bit), MLX | about 0.7 / 2.5 GB |
+| Mac and iPhone, Neural Engine | [Qwen3-ASR 0.6B](https://huggingface.co/xpchu/Qwen3-ASR-0.6B-CoreML-ANE) or [1.7B](https://huggingface.co/xpchu/Qwen3-ASR-1.7B-CoreML-ANE), Core ML | about 1.1 / 2.7 GB |
+| Windows and Android | Qwen3-ASR 0.6B or 1.7B, GGUF Q8 | about 1 / 2.5 GB |
 
-## Installers
+The 0.6B model is about twice as fast; 1.7B is more accurate. On a Mac the GPU is faster and the Neural Engine uses about a third of the energy. Models come from Hugging Face, through hf-mirror.com when that setting is on (the default in mainland China).
 
-If you would rather not set up Python, use the packaged app. The installers contain neither the recognition model nor an API key: the model is downloaded the first time it is used (see [Recognition model](#recognition-model)), and the key is entered in the settings window.
+### Translation
 
-**Mac:** Open `LiveTrans.dmg` and drag LiveTrans to Applications. The app has no Apple Developer signature, so on another Mac the first launch is blocked; click "Open Anyway" in System Settings > Privacy & Security. The first use also asks for the microphone and Screen & System Audio Recording permissions, which belong to LiveTrans. You may be asked again after a rebuild.
+- **Claude** (default) or any **OpenAI-compatible** service, such as OpenAI, DeepSeek, or a local server like Ollama or LM Studio. Enter the key, URL and model in Settings; "Test" tries one short translation. For quick subtitles, keep thinking off or at its lowest level.
+- **Offline:** the system's own translation on Mac and iPhone, Google ML Kit on Android, and on Windows a local model run by llama.cpp: Qwen3.5 2B (about 2 GB of graphics memory) or 4B (about 3.5 GB), or your own GGUF file. Offline translation works sentence by sentence and reads less naturally than a large model.
 
-**Windows:** Run `LiveTrans-Setup.exe`. This app is not signed either, so when SmartScreen warns you, choose "More info > Run anyway".
+API keys are stored by the system: Keychain on Mac and iPhone, Credential Manager on Windows, an Android Keystore key on Android.
 
-### Building it yourself
+## Building
 
-Create a clean environment, install the dependencies and run the build script. The Windows version can only be built on Windows.
+### Mac and iPhone
 
-```bash
-pip install -r requirements.txt -r requirements-build.txt
-sh packaging/build_mac.sh          # Mac: makes dist/LiveTrans.app and dist/LiveTrans.dmg
-packaging\build_windows.bat        # Windows: makes dist\LiveTrans\, and an installer if Inno Setup 6 is installed
-```
+Both apps are in `ios/`; the Xcode project is generated from `ios/project.yml` with [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 
-The Windows build script downloads the Vulkan build of llama.cpp and packages it. The icon is generated by `packaging/make_icon.py`.
+1. Install Xcode and XcodeGen (`brew install xcodegen`), then run `xcodegen` in `ios/`.
+2. Open `ios/LiveTrans.xcodeproj` and, under Signing & Capabilities, choose your Apple ID as the team for each target. A free Apple ID works; on an iPhone the app then stops opening after 7 days until it is installed again. Change the bundle identifiers if Xcode says they are taken.
+3. Choose the `LiveTransMac` scheme for the Mac, or `LiveTrans` with your iPhone connected (Developer Mode on, and your developer profile trusted in Settings > General > VPN & Device Management), and press Run.
 
-## iPhone
-
-`ios/` holds a separate iPhone app in Swift. It listens to the microphone, recognizes speech on the phone with Qwen3-ASR 0.6B on the Neural Engine through Core ML, and shows translated subtitles inside the app. Subtitles are kept in separate sessions on the phone, as in an AI chat app, and each session is its own translation context. Start a new one while listening to change topic, or open an old one and carry on. Floating subtitles keep them above other apps through Picture in Picture, and listening carries on in the background while they float. Translation can use Claude, an OpenAI-compatible service, or the iPhone's own offline translation (iOS 26 or later). It needs iOS 18 or later. It hears other apps only through the microphone, as sound played out loud.
-
-There is no installer for the iPhone, so it is built with a Mac:
-
-1. Install Xcode from the App Store and open it once.
-2. Open `ios/LiveTrans.xcodeproj`.
-3. Under Signing & Capabilities, choose your Apple ID as the team. A free Apple ID works, but the app stops opening after 7 days until it is installed again. Change the bundle identifier if Xcode says it is taken.
-4. Connect the iPhone, turn on Developer Mode in Settings > Privacy & Security, and press Run. The first time, trust your developer profile in Settings > General > VPN & Device Management.
-
-The first use downloads about 1 GB. Hugging Face can be reached through hf-mirror.com, a setting that is on by default in mainland China. `project.yml` generates the Xcode project with [XcodeGen](https://github.com/yonaskolb/XcodeGen). Run the tests that need no phone with `swift test` in `ios/LiveTransCore`.
-
-## Running from source
-
-### Mac
-
-```bash
-conda create -y -n live-trans python=3.12
-conda activate live-trans
-pip install -r requirements.txt
-conda env config vars set ANTHROPIC_API_KEY=...
-conda deactivate; conda activate live-trans
-```
-
-The first run downloads the recognition model (about 1.7 GB).
+From the command line, the Mac app builds with `xcodebuild -project ios/LiveTrans.xcodeproj -scheme LiveTransMac -configuration Release -destination 'platform=macOS,arch=arm64' -allowProvisioningUpdates ARCHS=arm64 build`. The tests that need no device run with `swift test` in `ios/LiveTransCore`.
 
 ### Windows
 
-You need 64-bit Windows and [Miniconda](https://docs.conda.io/projects/miniconda/). In **Anaconda Prompt**, run:
+See [desktop/README.md](desktop/README.md): a Rust workspace with a platform-independent core and the Tauri app. It needs Rust, Node.js and the Visual Studio C++ build tools, and builds an installer with `npx @tauri-apps/cli build`.
 
-```bat
-winget install llama.cpp
-conda create -y -n live-trans python=3.12
-conda activate live-trans
-pip install -r requirements.txt
-conda env config vars set ANTHROPIC_API_KEY=...
-conda deactivate
-conda activate live-trans
-```
+### Android
 
-After installing llama.cpp, reopen Anaconda Prompt so that `llama-server` can be found. Then double-click or run `livetrans.bat` from the project in Anaconda Prompt.
+See [android/README.md](android/README.md): Gradle with JDK 21 and the Android NDK; `build-native.sh` builds llama.cpp, and with `--snapdragon` the NPU and GPU backends in Qualcomm's Docker image.
 
-The first run downloads the recognition model (about 2.5 GB). It runs in a `llama-server` that the program starts by itself, with its log at `live-trans-llama-server.log` in the temporary folder, where you can check whether the GPU is in use. If subtitles clearly can't keep up, the GPU is probably not being used, or this computer is struggling with the model.
+## Repository
 
-## Usage
+| Folder | What it is |
+|---|---|
+| `ios/` | The Mac and iPhone apps (SwiftUI), the shared `LiveTransCore` package, and `tools/` to convert Qwen3-ASR for the Neural Engine |
+| `desktop/` | The Windows app: Rust core, voice detection, Tauri app |
+| `android/` | The Android app, using the Rust core from `desktop/` |
+| `livetrans/` | The first, Python version for Mac and Windows, kept for reference; the apps above replace it |
 
-```bash
-python -m livetrans                       # first run: microphone, language auto-detected, translated into Simplified Chinese
-python -m livetrans --language en         # set the source language
-python -m livetrans --target English      # set the target language
-python -m livetrans --list-devices        # list audio devices
-python -m livetrans --device "name or number"  # choose a microphone
-```
+## License
 
-While someone is speaking, the subtitles show a translation of the unfinished sentence that keeps updating, and it is finalized when the sentence ends, so subtitle text can change. The terminal prints finalized translations only.
-
-The subtitle window keeps a history (the latest 500 entries) that you can scroll back through with a trackpad or wheel. Scrolling back to the bottom resumes following the latest subtitle.
-
-Using the subtitle window:
-
-- **Move:** Drag the strip at the top with the short bar.
-- **Resize:** Drag any edge or corner except the top right, where the × is. The bottom right corner has an arc mark. The minimum height is one line of translation.
-- **Close:** The × that appears in the top right corner when the mouse is over the subtitles turns off "Translate Subtitles", which closes the subtitles and pauses listening without quitting. To bring them back, turn the switch on in the settings window, click the Dock icon on a Mac, or click the tray icon on Windows; listening then resumes. If the app was quit like this, it starts with the settings window.
-- **Settings window:** "Settings…" in the right-click menu, or on a Mac the Dock icon. Options for sound, translation and subtitles are here, and this is where API keys and the translation service are entered.
-- **Right-click menu:**
-  - Listen to: microphone, computer audio, microphone device, recognition model, pause/resume
-  - Translation: on/off, translate while speaking, source language, target language, translation model, thinking effort
-  - Subtitles: show original text, opacity, text size, color, clear, copy all subtitles, reset position and size
-  - Interface language: Simplified Chinese by default, or English, or the same as the system. It changes immediately. Some terminal output stays in Chinese.
-
-Short neighbouring sentences share a line, as long as it stays under about 20 Chinese or 40 Latin characters and fits the window.
-
-Finalized subtitles are sent to the translation service as context. When they reach 50 sentences, the oldest 80% are dropped, which lets prompt caching hit. Changing the target language clears this context.
-
-Choices made in the menu and the settings window are saved to `settings.json`; delete the file to return to the defaults. API keys entered in the settings window are encrypted by the system (Keychain on a Mac, Credential Manager on Windows) and take priority over environment variables. A plain text `credentials.json` left by an earlier version is moved there and deleted. If the system's store can't be used, the key is not saved. On a Mac the system may ask again for permission to use the Keychain after a rebuild. The packaged app also writes errors to `live-trans.log`, but never subtitle text. This folder is `~/Library/Application Support/live-trans/` on a Mac and `%APPDATA%\live-trans\` on Windows. Command line options take priority over saved settings and are not saved.
-
-Press Ctrl+C to quit. When running from source, the first use of the microphone requires allowing your terminal in System Settings > Privacy & Security > Microphone.
-
-### What to listen to
-
-**Microphone** and **computer audio** can be turned on and off separately in the right-click menu, or set on the command line:
-
-```bash
-python -m livetrans --source system    # computer audio only
-python -m livetrans --source both      # both, mixed into one stream for recognition
-```
-
-Computer audio needs no virtual audio device and doesn't affect sound output. On a Mac, the first use requires allowing your terminal in System Settings > Privacy & Security > Screen & System Audio Recording (or LiveTrans, for the packaged app), and the menu bar shows a recording icon while capturing. From macOS 14.2 it uses a Core Audio process tap, which hears every app, including FaceTime calls, and does not silence notifications the way screen recording does. Settings > Sound > Computer Audio can limit it to chosen apps.
-
-When listening to both, the microphone may pick up your speakers and the same speech is recognized twice. Headphones are recommended in that case.
-
-### Recognition model
-
-Switch at any time in the settings window or right-click menu. The default is 1.7B.
-
-| Model | Mac download | Windows download | Notes |
-|---|---|---|---|
-| 0.6B | about 0.8 GB | about 1 GB | About twice as fast as 1.7B, uses less memory |
-| 1.7B | about 1.7 GB | about 2.5 GB | More accurate, recommended if your computer is fast enough |
-
-### Translation model and thinking effort
-
-The model list comes from the service, so new models appear without updating the app: click "Get / Refresh" on the Translation page of the settings window, or restart. "Test" makes one very short translation with the selected model and shows whether it works, how long it took and any error.
-
-Thinking effort is a slider in the settings window. For fast subtitles, turning thinking off is recommended.
-
-- **Claude:** The API reports what each model can do, so the slider only shows the levels the selected model supports. A model that can't turn thinking off has no "Off" and defaults to the lowest level; a model with no levels to choose from has no slider. If the selected model is retired, the newest Haiku is chosen automatically.
-- **OpenAI-compatible services:** Set through `reasoning_effort` (DeepSeek's own `thinking` parameter is used to turn thinking off there). The service doesn't say which levels each model supports, so all are shown. If a model refuses one, the service default is used instead, and "Test" tells you so. Some services may ignore this setting.
-
-### Translation service
-
-Claude is the default. Any OpenAI-compatible service also works, such as OpenAI, DeepSeek or Ollama. On the Translation page of the settings window, choose the service and enter its URL, model name and key, which take effect immediately. Or use the command line:
-
-```bash
-export OPENAI_API_KEY=...       # usually not needed for local services
-python -m livetrans --provider openai --openai-model model-name --openai-base-url https://example.com/v1
-```
-
-Command line options apply to that run only. "Translation Model" and "Thinking Effort" in the right-click menu are for Claude; for OpenAI-compatible services use the settings window. How well prompt caching works depends on the service.
-
-## Common options
-
-| Option | Default | Description |
-|---|---|---|
-| `--asr-backend` | `mlx` on Apple silicon, otherwise `llama` | How speech is recognized |
-| `--asr-model` | The model chosen in the menu | Use another recognition model; "Recognition Model" in the menu is then unavailable |
-| `--llama-server` | Found on the PATH | Path to `llama-server` |
-| `--ui` | `mac` on a Mac, otherwise `qt` | Subtitle window implementation |
-| `--provider` | Chosen in settings | Translation service; `openai` means an OpenAI-compatible service |
-| `--chunk-seconds` | `1.0` | Recognition interval; smaller means faster subtitles and more GPU use |
-| `--claude-model` | Chosen in the menu | Translation model |
-| `--glossary` | | Text file of terms, one per line, such as `mantel board = 壁炉台` |
-| `--effort` | Chosen in settings | Thinking effort: `off`, or `low` to `max` |
-| `--no-translate` | | Recognize only, no translation |
-| `--no-overlay` | | No subtitle window, terminal output only |
-| `--file` | | Use an audio file instead of a microphone, played in real time, for testing |
-
-## Tests
-
-```bash
-python -m pytest tests
-```
+The code is under the [MIT License](LICENSE). The speech models are Qwen3-ASR by the Qwen team at Alibaba Cloud, under Apache-2.0, as are the converted Neural Engine models. Libraries used by the apps keep their own licenses, among them llama.cpp, MLX, speech-swift, Tauri and Silero VAD.
