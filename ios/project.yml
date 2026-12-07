@@ -22,6 +22,8 @@ targets:
       path: LiveTrans/Info.plist
       properties:
         CFBundleDisplayName: LiveTrans
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen:
           UIImageName: LaunchIcon
           UIColorName: LaunchBackground
@@ -69,6 +71,8 @@ targets:
       path: LiveTransMac/Info.plist
       properties:
         CFBundleDisplayName: LiveTrans
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSApplicationCategoryType: public.app-category.productivity
         NSMicrophoneUsageDescription: 识别麦克风里的语音，生成字幕。Recognizes speech from the microphone to make subtitles.
         NSAudioCaptureUsageDescription: 识别电脑播放的声音，生成字幕。Recognizes speech in the computer's sound to make subtitles.
