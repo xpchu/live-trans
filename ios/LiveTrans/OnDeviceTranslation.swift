@@ -43,12 +43,12 @@ enum OnDeviceLanguages {
         return (source, target)
     }
 
+    static func languageName(_ language: Locale.Language) -> String {
+        Locale.current.localizedString(forIdentifier: language.minimalIdentifier) ?? language.minimalIdentifier
+    }
+
     static func describe(_ source: Locale.Language, _ target: Locale.Language) -> String {
-        let locale = Locale.current
-        func name(_ language: Locale.Language) -> String {
-            locale.localizedString(forIdentifier: language.minimalIdentifier) ?? language.minimalIdentifier
-        }
-        return "\(name(source)) → \(name(target))"
+        "\(languageName(source)) → \(languageName(target))"
     }
 
     static func sameLanguage(_ a: Locale.Language, _ b: Locale.Language) -> Bool {
@@ -56,7 +56,7 @@ enum OnDeviceLanguages {
     }
 }
 
-@available(iOS 26, *)
+@available(iOS 26, macOS 26, *)
 final class OnDeviceTranslation: TranslationService, @unchecked Sendable {
     private let source: Locale.Language?
     private let target: Locale.Language?

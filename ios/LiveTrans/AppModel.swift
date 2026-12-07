@@ -4,6 +4,8 @@ import LiveTransCore
 import Observation
 #if os(iOS)
 import UIKit
+#else
+import AppKit
 #endif
 
 /// Tells recognition that nobody is waiting for its intermediate results any more.
@@ -39,14 +41,18 @@ final class AppModel {
     private var unsaved = Set<UUID>()
     private var saving: Task<Void, Never>?
     private var recognizer: Recognizer?
-    private var preloading: Task<Recognizer?, Never>?
-    private var capture: AudioCapture?
+    private var preloading: (model: SpeechModel, task: Task<Recognizer?, Never>)?
+    private var capture: AudioInput?
     private var translator: Translator?
     private var processing: Task<Void, Never>?
     private var display: Task<Void, Never>?
     private var stopFlag = StopFlag()
     private var finishing: Task<Void, Never>?  // what was heard before Stop, on its way to the screen
     private var interruption: NSObjectProtocol?
+    #if os(macOS)
+    let macSettings = MacSettings()
+    private var awake: NSObjectProtocol?  // keeps the Mac from sleeping while it listens
+    #endif
     #if os(iOS)
     @ObservationIgnored let floating = FloatingSubtitles()
     #endif
@@ -60,7 +66,13 @@ final class AppModel {
                 cachesDirectory: URL.cachesDirectory, bundleIdentifier: Bundle.main.bundleIdentifier ?? "",
                 build: "\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] ?? "")-\(built.timeIntervalSince1970)")
         }
-        let folder = URL.applicationSupportDirectory.appendingPathComponent("sessions", isDirectory: true)
+        #if os(macOS)
+        // Outside a sandbox this folder is shared by every app, so the app's own goes in between.
+        let support = URL.applicationSupportDirectory.appendingPathComponent(Bundle.main.bundleIdentifier ?? "LiveTrans", isDirectory: true)
+        #else
+        let support = URL.applicationSupportDirectory
+        #endif
+        let folder = support.appendingPathComponent("sessions", isDirectory: true)
         let store = SessionStore(directory: folder)
         self.store = store
         // A session is only saved once it has subtitles, so there are no empty ones to tidy up.
@@ -71,6 +83,10 @@ final class AppModel {
         #if os(iOS)
         floating.closedInBackground = { [weak self] in Task { await self?.stop() } }
         followFloatingContent()
+        #else
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.saveNow() }
+        }
         #endif
     }
 
@@ -80,6 +96,11 @@ final class AppModel {
     var subtitles: [Subtitle] { current.subtitles }
     var liveSource: String { listeningID == currentID ? liveText : "" }
     var liveTranslation: String { listeningID == currentID ? liveTranslationText : "" }
+
+    var isLoading: Bool {
+        if case .loading = status { return true }
+        return false
+    }
 
     // MARK: - Floating subtitles
 
@@ -202,9 +223,14 @@ final class AppModel {
     func start() async {
         guard status == .idle else { return }
         notice = nil
-        guard await microphoneAllowed() else {
+        if usesMicrophone, !(await microphoneAllowed()) {
+            #if os(iOS)
             notice = tr("没有麦克风权限，请在“设置 > 隐私与安全性 > 麦克风”里允许。",
                         "Allow the microphone in Settings > Privacy & Security > Microphone.")
+            #else
+            notice = tr("没有麦克风权限，请在“系统设置 > 隐私与安全性 > 麦克风”里允许 LiveTrans。",
+                        "Allow LiveTrans in System Settings > Privacy & Security > Microphone.")
+            #endif
             return
         }
         status = .loading(progress: nil, message: tr("正在加载模型…", "Loading the model…"))
@@ -214,9 +240,11 @@ final class AppModel {
         do {
             // A model on the phone takes seconds to load, but there is no need to wait for it:
             // the microphone starts now and the audio queues up. A download has to come first.
+            let speechModel = settings.speechModel
+            if self.recognizer?.model != speechModel { self.recognizer = nil }
             var recognizer = self.recognizer
             if !settings.modelReady {
-                recognizer = try await Recognizer.download(useChinaMirror: settings.useChinaMirror) { [weak self] progress, message in
+                recognizer = try await Recognizer.download(speechModel, useChinaMirror: settings.useChinaMirror) { [weak self] progress, message in
                     Task { @MainActor in
                         guard let self, case .loading = self.status else { return }
                         self.status = .loading(progress: progress, message: message)
@@ -227,8 +255,7 @@ final class AppModel {
             }
             let translator = try await makeTranslator()
             self.translator = translator
-            let capture = AudioCapture()
-            let blocks = try capture.start(processing: settings.microphone)
+            let (capture, blocks) = try startCapture()
             self.capture = capture
             watchForInterruptions()
             status = .listening
@@ -236,7 +263,7 @@ final class AppModel {
             let session = currentID
             if recognizer == nil {
                 modelLoading = true
-                recognizer = await localRecognizer()
+                recognizer = await localRecognizer(speechModel)
                 modelLoading = false
                 guard self.capture === capture else { return }  // stopped in the meantime
             }
@@ -244,11 +271,16 @@ final class AppModel {
                 await stop()
                 // iOS can clear the cache that holds the model when storage runs low.
                 settings.modelReady = false
+                #if os(iOS)
                 notice = tr("语音模型已不在手机上，再点一次“开始听”可以重新下载。",
                             "The speech model is no longer on this phone. Tap Start Listening again to download it.")
+                #else
+                notice = tr("找不到下载好的语音模型，再点一次“开始听”可以重新下载。",
+                            "The speech model could not be found. Click Start Listening again to download it.")
+                #endif
                 return
             }
-            run(blocks, session: session, recognizer: recognizer, translator: translator)
+            run(blocks, session: session, recognizer: recognizer)
         } catch {
             notice = tr("无法开始：\(error.localizedDescription)", "Could not start: \(error.localizedDescription)")
             capture?.stop()
@@ -285,20 +317,41 @@ final class AppModel {
     }
 
     /// Loading takes seconds, so it happens as the app opens rather than after tapping Start.
+    /// Also called when the model is changed in the settings.
     func preload() {
-        guard settings.modelReady, recognizer == nil, preloading == nil else { return }
-        preloading = Task.detached { try? await Recognizer.loadLocal() }
+        let model = settings.speechModel
+        guard settings.modelReady, recognizer?.model != model, preloading?.model != model, status == .idle else { return }
+        recognizer = nil  // another model, which would only take up memory
+        preloading = (model, Task.detached { try? await Recognizer.loadLocal(model) })
     }
 
-    /// The model already on the phone, using a load in progress if there is one. Never downloads.
-    private func localRecognizer() async -> Recognizer? {
-        if let recognizer { return recognizer }
-        let waiting = preloading ?? Task.detached { try? await Recognizer.loadLocal() }
-        preloading = waiting
+    /// The model already on this device, using a load in progress if there is one. Never downloads.
+    private func localRecognizer(_ model: SpeechModel) async -> Recognizer? {
+        if let recognizer, recognizer.model == model { return recognizer }
+        let waiting = preloading?.model == model ? preloading!.task : Task.detached { try? await Recognizer.loadLocal(model) }
+        preloading = (model, waiting)
         let loaded = await waiting.value
-        preloading = nil
+        if preloading?.model == model { preloading = nil }
         recognizer = loaded
         return loaded
+    }
+
+    /// Translation on or off, also in the middle of listening. Sentences already sent are still translated.
+    func setTranslate(_ on: Bool) async {
+        guard settings.translate != on else { return }
+        settings.translate = on
+        guard status == .listening else { return }
+        if on {
+            do {
+                translator = try await makeTranslator()
+            } catch {
+                notice = tr("无法开始翻译：\(error.localizedDescription)", "Could not start translating: \(error.localizedDescription)")
+            }
+        } else if let translator {
+            self.translator = nil
+            liveTranslationText = ""
+            Task { await translator.finish() }
+        }
     }
 
     private func makeTranslator() async throws -> Translator? {
@@ -316,7 +369,7 @@ final class AppModel {
 
     /// Recognition takes as long as it takes, so it stays away from the main thread. It hands over
     /// only what changed and never waits for the screen, which can be busy with a touch for a while.
-    private func run(_ blocks: AsyncStream<[Float]>, session: UUID, recognizer: Recognizer, translator: Translator?) {
+    private func run(_ blocks: AsyncStream<[Float]>, session: UUID, recognizer: Recognizer) {
         let language = settings.sourceLanguage.isEmpty ? nil : settings.sourceLanguage
         let translateWhileSpeaking = settings.translateWhileSpeaking
         recognizer.resetVoiceDetection()
@@ -325,8 +378,7 @@ final class AppModel {
         let (updates, screen) = AsyncStream.makeStream(of: SpeechPipeline.Update.self, bufferingPolicy: .unbounded)
         display = Task { [weak self] in
             for await update in updates {
-                await self?.show(update.finished, live: update.live, in: session, translator: translator,
-                                 translateLive: translateWhileSpeaking)
+                await self?.show(update.finished, live: update.live, in: session, translateLive: translateWhileSpeaking)
             }
         }
         processing = Task.detached { [weak self] in
@@ -355,7 +407,9 @@ final class AppModel {
         }
     }
 
-    private func show(_ finished: [String], live: String, in session: UUID, translator: Translator?, translateLive: Bool) async {
+    /// Uses the translator of the moment, since translation can be switched on and off while listening.
+    private func show(_ finished: [String], live: String, in session: UUID, translateLive: Bool) async {
+        let translator = self.translator
         for text in finished {
             // Keep showing the latest partial translation until the final one arrives.
             let subtitle = Subtitle(source: text, translation: liveTranslationText, translating: translator != nil)
@@ -415,6 +469,33 @@ final class AppModel {
         #endif
     }
 
+    /// The Mac can listen to the computer's sound alone.
+    private var usesMicrophone: Bool {
+        #if os(macOS)
+        macSettings.audioSource != .computer
+        #else
+        true
+        #endif
+    }
+
+    #if os(macOS)
+    /// The apps whose sound is heard can change while listening.
+    func applyAppChoice() {
+        let apps = macSettings.tappedApps
+        (capture as? SystemAudioCapture)?.setApps(apps)
+        (capture as? MixedAudioInput)?.setApps(apps)
+    }
+    #endif
+
+    private func startCapture() throws -> (AudioInput, AsyncStream<[Float]>) {
+        #if os(macOS)
+        return try MacAudio.start(macSettings.audioSource, apps: macSettings.tappedApps)
+        #else
+        let capture = AudioCapture()
+        return (capture, try capture.start(processing: settings.microphone))
+        #endif
+    }
+
     private func microphoneAllowed() async -> Bool {
         #if os(iOS)
         await AVAudioApplication.requestRecordPermission()
@@ -439,6 +520,15 @@ final class AppModel {
     private func setScreenStaysOn(_ on: Bool) {
         #if os(iOS)
         UIApplication.shared.isIdleTimerDisabled = on
+        #else
+        // The screen may sleep, but the Mac must keep listening and translating.
+        if on, awake == nil {
+            awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled],
+                                                          reason: tr("正在听并生成字幕", "Listening and making subtitles"))
+        } else if !on, let awake {
+            ProcessInfo.processInfo.endActivity(awake)
+            self.awake = nil
+        }
         #endif
     }
 }

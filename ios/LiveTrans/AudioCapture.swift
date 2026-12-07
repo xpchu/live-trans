@@ -17,8 +17,13 @@ enum MicrophoneProcessing: String, CaseIterable, Identifiable {
     }
 }
 
+/// Something listening, which hands over blocks of 16 kHz mono samples until it is stopped.
+protocol AudioInput: AnyObject {
+    func stop()
+}
+
 /// Microphone audio as blocks of 16 kHz mono samples, the size the recognizer expects.
-final class AudioCapture: @unchecked Sendable {
+final class AudioCapture: AudioInput, @unchecked Sendable {
     enum Failure: Error { case noMicrophone }
 
     private let engine = AVAudioEngine()

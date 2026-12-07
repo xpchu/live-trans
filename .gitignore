@@ -10,3 +10,9 @@ xcuserdata/
 
 # Converted Core ML models, bundled into the iOS app at build time (ios/tools/convert_decoder.py)
 ios/Models/
+
+# Build folders named so that Spotlight skips the apps built in them
+*.noindex/
+# ...and the links left in their place
+/dist
+/ios/build

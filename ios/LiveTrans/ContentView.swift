@@ -1,72 +1,5 @@
 import LiveTransCore
 import SwiftUI
-#if os(iOS)
-import UIKit
-#endif
-
-struct SelectableSubtitle: Identifiable {
-    let id = UUID()
-    let source: String
-    let translation: String
-
-    var text: String { translation.isEmpty ? source : "\(source)\n\n\(translation)" }
-}
-
-/// A fixed copy of one subtitle. Listening carries on behind it.
-struct SelectionSheet: View {
-    let subtitle: SelectableSubtitle
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            SelectableText(text: subtitle.text)
-                .padding(.horizontal)
-                .navigationTitle(tr("选择文字", "Select Text"))
-                #if os(iOS)
-                .navigationBarTitleDisplayMode(.inline)
-                #endif
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button(tr("全部复制", "Copy All")) {
-                            #if os(iOS)
-                            UIPasteboard.general.string = subtitle.text
-                            #endif
-                            dismiss()
-                        }
-                    }
-                    ToolbarItem(placement: .confirmationAction) { Button(tr("完成", "Done")) { dismiss() } }
-                }
-        }
-        .presentationDetents([.medium, .large])
-    }
-}
-
-#if os(iOS)
-/// UIKit's text view, because it lets a person select any part of the text.
-struct SelectableText: UIViewRepresentable {
-    let text: String
-
-    func makeUIView(context: Context) -> UITextView {
-        let view = UITextView()
-        view.isEditable = false
-        view.isSelectable = true
-        view.backgroundColor = .clear
-        view.font = .preferredFont(forTextStyle: .title3)
-        view.adjustsFontForContentSizeCategory = true
-        view.textColor = .label
-        return view
-    }
-
-    func updateUIView(_ view: UITextView, context: Context) {
-        if view.text != text { view.text = text }
-    }
-}
-#else
-struct SelectableText: View {
-    let text: String
-    var body: some View { ScrollView { Text(text).textSelection(.enabled) } }
-}
-#endif
 
 struct ContentView: View {
     @Bindable var model: AppModel
@@ -165,9 +98,9 @@ struct ContentView: View {
     private var mainScreen: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                subtitleList
-                if let notice = model.notice { noticeBar(notice) }
-                controls
+                SubtitleList(model: model, selecting: $selecting)
+                if let notice = model.notice { NoticeBar(model: model, notice: notice) }
+                ListeningControls(model: model) { confirmingDownload = true }
             }
             .background(Color.black)
             #if os(iOS)
@@ -213,13 +146,7 @@ struct ContentView: View {
             }
             .sheet(isPresented: $showingSettings) { SettingsView(settings: model.settings) }
             .sheet(item: $selecting) { SelectionSheet(subtitle: $0) }
-            .alert(tr("下载语音模型？", "Download the Speech Model?"), isPresented: $confirmingDownload) {
-                Button(tr("取消", "Cancel"), role: .cancel) {}
-                Button(tr("下载", "Download")) { Task { await model.start() } }
-            } message: {
-                Text(tr("首次使用需要下载约 1 GB，建议连接 Wi-Fi。识别在手机上进行，音频不会上传。",
-                        "The first use downloads about 1 GB, so Wi-Fi is recommended. Recognition runs on this phone and audio is not uploaded."))
-            }
+            .downloadConfirmation($confirmingDownload, model: model)
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background {
@@ -235,7 +162,7 @@ struct ContentView: View {
 
     private var moreMenu: some View {
         Menu {
-            Button { copyAll() } label: { Label(tr("复制全部字幕", "Copy All Subtitles"), systemImage: "doc.on.doc") }
+            Button { copyToClipboard(model.current.allText) } label: { Label(tr("复制全部字幕", "Copy All Subtitles"), systemImage: "doc.on.doc") }
                 .disabled(model.subtitles.isEmpty)
             if model.canChooseMicrophoneMode {
                 Button { model.showMicrophoneModes() } label: {
@@ -248,129 +175,7 @@ struct ContentView: View {
         }
     }
 
-    /// The system keeps the newest subtitle in view. Scrolling there by hand on every change made
-    /// the list jump as it was about to fill the screen, when it first had anywhere to scroll.
-    private var subtitleList: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 18) {
-                ForEach(model.subtitles) { subtitle in
-                    row(source: subtitle.source, translation: subtitle.translation, waiting: subtitle.translating && subtitle.translation.isEmpty)
-                }
-                if !model.liveSource.isEmpty {
-                    row(source: model.liveSource, translation: model.liveTranslation, waiting: false)
-                        .opacity(0.8)
-                }
-            }
-            .padding()
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .defaultScrollAnchor(.top, for: .alignment)  // a short list starts at the top
-        .defaultScrollAnchor(.bottom, for: .initialOffset)  // an old session opens at its end
-        .defaultScrollAnchor(.bottom, for: .sizeChanges)
-        .id(model.currentID)
-        .overlay { if model.subtitles.isEmpty && model.liveSource.isEmpty { placeholder } }
-    }
-
-    private func row(source: String, translation: String, waiting: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if model.settings.showSource || translation.isEmpty {
-                Text(source)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-            if !translation.isEmpty {
-                Text(translation)
-                    .font(.title3.weight(.medium))
-                    .foregroundStyle(.white)
-            } else if waiting {
-                ProgressView().controlSize(.small)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(Rectangle())
-        .onLongPressGesture(minimumDuration: 0.4) {
-            // Selecting in place fights with text that keeps changing, so it happens on a copy.
-            selecting = SelectableSubtitle(source: source, translation: translation)
-        }
-    }
-
-    private var placeholder: some View {
-        Text(tr("点下方按钮开始，把手机放在说话的人附近。", "Tap the button below and keep the phone near whoever is speaking."))
-            .font(.callout)
-            .foregroundStyle(.secondary)
-            .multilineTextAlignment(.center)
-            .padding(32)
-    }
-
-    private func noticeBar(_ notice: String) -> some View {
-        HStack(alignment: .top) {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
-            Text(notice).font(.footnote)
-            Spacer()
-            Button { model.notice = nil } label: {
-                Label(tr("关闭提示", "Dismiss"), systemImage: "xmark").labelStyle(.iconOnly)
-            }
-        }
-        .padding(12)
-        .background(.ultraThinMaterial)
-    }
-
-    @ViewBuilder
-    private var controls: some View {
-        VStack(spacing: 10) {
-            if case .loading(let progress, let message) = model.status {
-                if let progress {
-                    ProgressView(value: progress) { Text(message).font(.footnote) }
-                } else {
-                    HStack(spacing: 8) {
-                        ProgressView().controlSize(.small)
-                        Text(message).font(.footnote)
-                    }
-                }
-            }
-            if model.modelLoading && model.status == .listening {
-                HStack(spacing: 8) {
-                    ProgressView().controlSize(.small)
-                    Text(tr("已开始听，模型加载好后显示字幕…", "Listening. Subtitles appear once the model has loaded…"))
-                        .font(.footnote)
-                }
-            }
-            Button {
-                if model.status == .idle && !model.settings.modelReady {
-                    confirmingDownload = true
-                } else {
-                    Task { await model.toggleListening() }
-                }
-            } label: {
-                Label(buttonTitle, systemImage: model.status == .listening ? "stop.fill" : "mic.fill")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(model.status == .listening ? .red : .accentColor)
-            .disabled(isLoading)
-        }
-        .padding()
-    }
-
-    private var isLoading: Bool {
-        if case .loading = model.status { return true }
-        return false
-    }
-
-    private var buttonTitle: String {
-        switch model.status {
-        case .idle: return tr("开始听", "Start Listening")
-        case .loading: return tr("准备中…", "Getting Ready…")
-        case .listening: return tr("停止", "Stop")
-        }
-    }
-
-    private func copyAll() {
-        #if os(iOS)
-        UIPasteboard.general.string = model.current.allText
-        #endif
-    }
+    private var isLoading: Bool { model.isLoading }
 }
 
 /// The list of conversations, in a drawer like the one in the Claude app.

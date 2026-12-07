@@ -8,22 +8,47 @@
 
 /* Begin PBXBuildFile section */
 		008C872C300AC3C7C1B39268 /* Recognizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 427030BAF9F310DAE64575B0 /* Recognizer.swift */; };
+		0BB54F9B8F69092E61EEADE7 /* MacSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73E6BFF9AFFBDC7600FEBF6A /* MacSettingsView.swift */; };
+		0DE3B185F0991D6E9E039521 /* Recognizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 427030BAF9F310DAE64575B0 /* Recognizer.swift */; };
+		138604145919570A8E8FC0D8 /* Qwen3ASR in Frameworks */ = {isa = PBXBuildFile; productRef = DDEE124A7AF7EDABEE5C805B /* Qwen3ASR */; };
 		13D681516AE17D439853C88D /* NeuralDecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DD4F31DBB7C441376FBDA4D /* NeuralDecoder.swift */; };
 		16A2899EB91BEFAE2CD8DDBF /* OnDeviceTranslation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F04DF9674182436A6E90C53 /* OnDeviceTranslation.swift */; };
+		287658EDFE33074DF4D75D5A /* SubtitleViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7AFCAC586C00A6DDB6BB6CD /* SubtitleViews.swift */; };
+		2EAC8C72A021944DBAF8CD7C /* LiveTransCore in Frameworks */ = {isa = PBXBuildFile; productRef = 6FAA21F85A170E59A8599ABD /* LiveTransCore */; };
+		30A9F8FE30743AF8D603341F /* MacContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA519B729214EB8D19422667 /* MacContentView.swift */; };
+		3F72D2C47C5962F60989C459 /* SpeechVAD in Frameworks */ = {isa = PBXBuildFile; productRef = 1D9B536B403D5D149099E30E /* SpeechVAD */; };
+		42AB8F7B070D6B650BB04A06 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 91582AC77CF8B64677BC5435 /* Assets.xcassets */; };
+		4341333D1D917E49A2E781A8 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35731267DC237D55747E9659 /* SettingsView.swift */; };
 		46BA28F47F6A5EDDD9911BEA /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F4F03727FF0504562C99526 /* AppModel.swift */; };
 		4A735E316FC6CFCC1669FB74 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35731267DC237D55747E9659 /* SettingsView.swift */; };
+		5BD6B8FA9419929EF0E8E6E4 /* Settings.swift in Sources */ = {isa = PBXBuildFile; fileRef = E24FF960AB0E5A1A4C066083 /* Settings.swift */; };
 		61DCE5427F2A31EE0A32EBAB /* Settings.swift in Sources */ = {isa = PBXBuildFile; fileRef = E24FF960AB0E5A1A4C066083 /* Settings.swift */; };
+		8709D6057BB4871D4B9A5D9B /* SystemAudioCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 355922787C65B6C02F138911 /* SystemAudioCapture.swift */; };
 		8B9E6507169510D2DC4BD63C /* AudioCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = F40ECD0B89E5D5163E0C78A9 /* AudioCapture.swift */; };
 		8DEDBB68749D6FFCD4AE8A41 /* LiveTransApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9E5B0607D91A893BBB5DE84 /* LiveTransApp.swift */; };
 		952A00EF5C3E9EE9D8BBB685 /* NeuralDecoder in Resources */ = {isa = PBXBuildFile; fileRef = 9743B2274686EE6610A7E984 /* NeuralDecoder */; };
+		96224821FEFE97590FCC8D6B /* AudioCommon in Frameworks */ = {isa = PBXBuildFile; productRef = B9A2D031FA09C1C1D778DD26 /* AudioCommon */; };
+		A2252317681F97F8C1CBE8A0 /* LiveTransMacApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59A5465741996B8D43C42977 /* LiveTransMacApp.swift */; };
+		A3D3EC8B27353596041D66DC /* OnDeviceTranslation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F04DF9674182436A6E90C53 /* OnDeviceTranslation.swift */; };
+		A9C80D74DF42D3DA2C355379 /* SubtitleViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7AFCAC586C00A6DDB6BB6CD /* SubtitleViews.swift */; };
 		B54C23B15DF29A050CDE7EB0 /* FloatingSubtitles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6217CD4537518571896BC9AC /* FloatingSubtitles.swift */; };
+		B6A13137B527F5B6DA4E68A6 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DA740F8B4A492282E35C507 /* ContentView.swift */; };
 		B8F66693EDB3838EECD0DE2C /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = DE55C7C7977A78E47BF7787C /* Assets.xcassets */; };
 		BE7E4FBBE062665109135EAF /* LiveTransCore in Frameworks */ = {isa = PBXBuildFile; productRef = 4EB83EA11B1871205EDA95C8 /* LiveTransCore */; };
+		BF2805C8BCDE4C2F03A67C88 /* LiveTransApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9E5B0607D91A893BBB5DE84 /* LiveTransApp.swift */; };
 		C3147E8C1B56A5EC032F0480 /* AudioCommon in Frameworks */ = {isa = PBXBuildFile; productRef = 004D96575AA742D200A44859 /* AudioCommon */; };
 		D19B3CB648D451479910D9DE /* Qwen3ASR in Frameworks */ = {isa = PBXBuildFile; productRef = D0255BE1B5EF109301137C22 /* Qwen3ASR */; };
+		D961057358BDFCF006EE090E /* FloatingPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C75B49981BFAC7AB566D53C /* FloatingPanel.swift */; };
+		E09CD21B3E74A58C981281D9 /* FloatingSubtitles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6217CD4537518571896BC9AC /* FloatingSubtitles.swift */; };
+		E0D123FA91683D441026D445 /* ConvertedModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DDCFECC4390970DFCD1E88D /* ConvertedModels.swift */; };
 		E36EA4179CCE4C40D64E8B54 /* DrawerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06805E7392DF8AFA6DD99E7F /* DrawerTests.swift */; };
+		EC82203BB5BB00FF6FA06E68 /* AudioCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = F40ECD0B89E5D5163E0C78A9 /* AudioCapture.swift */; };
 		F1B0F100490DB4E8E5AF9E32 /* SpeechVAD in Frameworks */ = {isa = PBXBuildFile; productRef = 1B689FE54328E3B13B6DE5E0 /* SpeechVAD */; };
+		F2CCCC19AA8922D17134516F /* MacSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8865C29BF857B1233C753C7 /* MacSettings.swift */; };
+		F92604AF66A4631157B289BB /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F4F03727FF0504562C99526 /* AppModel.swift */; };
 		FB46E4BCC3E9CED4A97A01FA /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DA740F8B4A492282E35C507 /* ContentView.swift */; };
+		FEE15531B944AFDC8D89E224 /* NeuralDecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DD4F31DBB7C441376FBDA4D /* NeuralDecoder.swift */; };
+		FF5AEA5C52B65A987DE5C100 /* TranscriptionTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4A56BC46B1EC570B9B4BF22 /* TranscriptionTest.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -38,25 +63,47 @@
 
 /* Begin PBXFileReference section */
 		06805E7392DF8AFA6DD99E7F /* DrawerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrawerTests.swift; sourceTree = "<group>"; };
+		0DDCFECC4390970DFCD1E88D /* ConvertedModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConvertedModels.swift; sourceTree = "<group>"; };
+		355922787C65B6C02F138911 /* SystemAudioCapture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemAudioCapture.swift; sourceTree = "<group>"; };
 		35731267DC237D55747E9659 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		3FE927C5A99FE4ABF965A1AB /* LiveTrans.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = LiveTrans.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		427030BAF9F310DAE64575B0 /* Recognizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Recognizer.swift; sourceTree = "<group>"; };
+		59A5465741996B8D43C42977 /* LiveTransMacApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveTransMacApp.swift; sourceTree = "<group>"; };
 		6217CD4537518571896BC9AC /* FloatingSubtitles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FloatingSubtitles.swift; sourceTree = "<group>"; };
+		6C69B10DD8B9CA28BAAE4450 /* LiveTransMac.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = LiveTransMac.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		6D5E398A2241BA710263A6FC /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		73E6BFF9AFFBDC7600FEBF6A /* MacSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacSettingsView.swift; sourceTree = "<group>"; };
+		7C75B49981BFAC7AB566D53C /* FloatingPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FloatingPanel.swift; sourceTree = "<group>"; };
 		7DA740F8B4A492282E35C507 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		7DD4F31DBB7C441376FBDA4D /* NeuralDecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NeuralDecoder.swift; sourceTree = "<group>"; };
 		7F04DF9674182436A6E90C53 /* OnDeviceTranslation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnDeviceTranslation.swift; sourceTree = "<group>"; };
 		7F4F03727FF0504562C99526 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
+		91582AC77CF8B64677BC5435 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		9743B2274686EE6610A7E984 /* NeuralDecoder */ = {isa = PBXFileReference; lastKnownFileType = folder; name = NeuralDecoder; path = Models/NeuralDecoder; sourceTree = SOURCE_ROOT; };
+		B8865C29BF857B1233C753C7 /* MacSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacSettings.swift; sourceTree = "<group>"; };
+		BA519B729214EB8D19422667 /* MacContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacContentView.swift; sourceTree = "<group>"; };
+		D4A56BC46B1EC570B9B4BF22 /* TranscriptionTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranscriptionTest.swift; sourceTree = "<group>"; };
 		D72880D43C6E1D0C23D13210 /* LiveTransUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = LiveTransUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		D9E5B0607D91A893BBB5DE84 /* LiveTransApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveTransApp.swift; sourceTree = "<group>"; };
 		DE55C7C7977A78E47BF7787C /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		E24FF960AB0E5A1A4C066083 /* Settings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Settings.swift; sourceTree = "<group>"; };
+		E7AFCAC586C00A6DDB6BB6CD /* SubtitleViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubtitleViews.swift; sourceTree = "<group>"; };
 		F40ECD0B89E5D5163E0C78A9 /* AudioCapture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioCapture.swift; sourceTree = "<group>"; };
 		F96D7DADB2A8FAA2D9DC3F9F /* LiveTransCore */ = {isa = PBXFileReference; lastKnownFileType = folder; name = LiveTransCore; path = LiveTransCore; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		B54F09E17597FC5F8EF400F3 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				138604145919570A8E8FC0D8 /* Qwen3ASR in Frameworks */,
+				3F72D2C47C5962F60989C459 /* SpeechVAD in Frameworks */,
+				96224821FEFE97590FCC8D6B /* AudioCommon in Frameworks */,
+				2EAC8C72A021944DBAF8CD7C /* LiveTransCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		BF5A9BFF6F8CC9FAB06D03F6 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -83,9 +130,26 @@
 			isa = PBXGroup;
 			children = (
 				3FE927C5A99FE4ABF965A1AB /* LiveTrans.app */,
+				6C69B10DD8B9CA28BAAE4450 /* LiveTransMac.app */,
 				D72880D43C6E1D0C23D13210 /* LiveTransUITests.xctest */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		7315BA33C235BF44D7E036EC /* LiveTransMac */ = {
+			isa = PBXGroup;
+			children = (
+				91582AC77CF8B64677BC5435 /* Assets.xcassets */,
+				0DDCFECC4390970DFCD1E88D /* ConvertedModels.swift */,
+				7C75B49981BFAC7AB566D53C /* FloatingPanel.swift */,
+				59A5465741996B8D43C42977 /* LiveTransMacApp.swift */,
+				BA519B729214EB8D19422667 /* MacContentView.swift */,
+				B8865C29BF857B1233C753C7 /* MacSettings.swift */,
+				73E6BFF9AFFBDC7600FEBF6A /* MacSettingsView.swift */,
+				355922787C65B6C02F138911 /* SystemAudioCapture.swift */,
+				D4A56BC46B1EC570B9B4BF22 /* TranscriptionTest.swift */,
+			);
+			path = LiveTransMac;
 			sourceTree = "<group>";
 		};
 		C039A1A6DE3D2BDB0D0CE7EC /* LiveTrans */ = {
@@ -103,6 +167,7 @@
 				427030BAF9F310DAE64575B0 /* Recognizer.swift */,
 				E24FF960AB0E5A1A4C066083 /* Settings.swift */,
 				35731267DC237D55747E9659 /* SettingsView.swift */,
+				E7AFCAC586C00A6DDB6BB6CD /* SubtitleViews.swift */,
 			);
 			path = LiveTrans;
 			sourceTree = "<group>";
@@ -120,6 +185,7 @@
 			children = (
 				9743B2274686EE6610A7E984 /* NeuralDecoder */,
 				C039A1A6DE3D2BDB0D0CE7EC /* LiveTrans */,
+				7315BA33C235BF44D7E036EC /* LiveTransMac */,
 				C047B88E186BA26F5DDFCF86 /* LiveTransUITests */,
 				0855B859F4038F80549BAA08 /* Packages */,
 				4AF0A16502A0E61460C41566 /* Products */,
@@ -170,6 +236,29 @@
 			productReference = 3FE927C5A99FE4ABF965A1AB /* LiveTrans.app */;
 			productType = "com.apple.product-type.application";
 		};
+		C8601EACDDBF8388DFA05058 /* LiveTransMac */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E68742CAF12205318B4CF730 /* Build configuration list for PBXNativeTarget "LiveTransMac" */;
+			buildPhases = (
+				0D720A4676710A9E36E85B2E /* Sources */,
+				41689730224A407AC4BE98EE /* Resources */,
+				B54F09E17597FC5F8EF400F3 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = LiveTransMac;
+			packageProductDependencies = (
+				DDEE124A7AF7EDABEE5C805B /* Qwen3ASR */,
+				1D9B536B403D5D149099E30E /* SpeechVAD */,
+				B9A2D031FA09C1C1D778DD26 /* AudioCommon */,
+				6FAA21F85A170E59A8599ABD /* LiveTransCore */,
+			);
+			productName = LiveTransMac;
+			productReference = 6C69B10DD8B9CA28BAAE4450 /* LiveTransMac.app */;
+			productType = "com.apple.product-type.application";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -184,6 +273,10 @@
 						TestTargetID = 3E0719276B90C41CCAA81465;
 					};
 					3E0719276B90C41CCAA81465 = {
+						DevelopmentTeam = 8A9K2EQVHC;
+						ProvisioningStyle = Automatic;
+					};
+					C8601EACDDBF8388DFA05058 = {
 						DevelopmentTeam = 8A9K2EQVHC;
 						ProvisioningStyle = Automatic;
 					};
@@ -208,12 +301,21 @@
 			projectRoot = "";
 			targets = (
 				3E0719276B90C41CCAA81465 /* LiveTrans */,
+				C8601EACDDBF8388DFA05058 /* LiveTransMac */,
 				2922004F354C5E4FF118D60A /* LiveTransUITests */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		41689730224A407AC4BE98EE /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				42AB8F7B070D6B650BB04A06 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		DE5DE58080FDBBDA5EF2D707 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -226,6 +328,32 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		0D720A4676710A9E36E85B2E /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F92604AF66A4631157B289BB /* AppModel.swift in Sources */,
+				EC82203BB5BB00FF6FA06E68 /* AudioCapture.swift in Sources */,
+				B6A13137B527F5B6DA4E68A6 /* ContentView.swift in Sources */,
+				E0D123FA91683D441026D445 /* ConvertedModels.swift in Sources */,
+				D961057358BDFCF006EE090E /* FloatingPanel.swift in Sources */,
+				E09CD21B3E74A58C981281D9 /* FloatingSubtitles.swift in Sources */,
+				BF2805C8BCDE4C2F03A67C88 /* LiveTransApp.swift in Sources */,
+				A2252317681F97F8C1CBE8A0 /* LiveTransMacApp.swift in Sources */,
+				30A9F8FE30743AF8D603341F /* MacContentView.swift in Sources */,
+				F2CCCC19AA8922D17134516F /* MacSettings.swift in Sources */,
+				0BB54F9B8F69092E61EEADE7 /* MacSettingsView.swift in Sources */,
+				FEE15531B944AFDC8D89E224 /* NeuralDecoder.swift in Sources */,
+				A3D3EC8B27353596041D66DC /* OnDeviceTranslation.swift in Sources */,
+				0DE3B185F0991D6E9E039521 /* Recognizer.swift in Sources */,
+				5BD6B8FA9419929EF0E8E6E4 /* Settings.swift in Sources */,
+				4341333D1D917E49A2E781A8 /* SettingsView.swift in Sources */,
+				287658EDFE33074DF4D75D5A /* SubtitleViews.swift in Sources */,
+				8709D6057BB4871D4B9A5D9B /* SystemAudioCapture.swift in Sources */,
+				FF5AEA5C52B65A987DE5C100 /* TranscriptionTest.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		2CE717ACA0CF658F6D764B6B /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -240,6 +368,7 @@
 				008C872C300AC3C7C1B39268 /* Recognizer.swift in Sources */,
 				61DCE5427F2A31EE0A32EBAB /* Settings.swift in Sources */,
 				4A735E316FC6CFCC1669FB74 /* SettingsView.swift in Sources */,
+				A9C80D74DF42D3DA2C355379 /* SubtitleViews.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -308,10 +437,10 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				SDKROOT = iphoneos;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
 				SWIFT_VERSION = 5.0;
@@ -337,6 +466,32 @@
 			};
 			name = Release;
 		};
+		6356C7CBD0F35F8DC61C3C05 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = arm64;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = LiveTransMac/LiveTransMac.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 8A9K2EQVHC;
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_PREVIEWS = NO;
+				INFOPLIST_FILE = LiveTransMac/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.xpchu.livetrans.mac;
+				PRODUCT_NAME = LiveTrans;
+				SDKROOT = macosx;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
 		924172CFA039F5D937682924 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -358,6 +513,32 @@
 				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Debug;
+		};
+		A80043D0A05FCD9C2500ACEB /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = arm64;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = LiveTransMac/LiveTransMac.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 8A9K2EQVHC;
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_PREVIEWS = NO;
+				INFOPLIST_FILE = LiveTransMac/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.xpchu.livetrans.mac;
+				PRODUCT_NAME = LiveTrans;
+				SDKROOT = macosx;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
 		};
 		DA88BB121FEDD8E5E981B0F8 /* Release */ = {
 			isa = XCBuildConfiguration;
@@ -452,11 +633,11 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				SDKROOT = iphoneos;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 5.0;
@@ -493,6 +674,15 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
 		};
+		E68742CAF12205318B4CF730 /* Build configuration list for PBXNativeTarget "LiveTransMac" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				6356C7CBD0F35F8DC61C3C05 /* Debug */,
+				A80043D0A05FCD9C2500ACEB /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
@@ -524,11 +714,30 @@
 			package = B23E0E6E3353FCE80F67AA0A /* XCRemoteSwiftPackageReference "speech-swift" */;
 			productName = SpeechVAD;
 		};
+		1D9B536B403D5D149099E30E /* SpeechVAD */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = B23E0E6E3353FCE80F67AA0A /* XCRemoteSwiftPackageReference "speech-swift" */;
+			productName = SpeechVAD;
+		};
 		4EB83EA11B1871205EDA95C8 /* LiveTransCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = LiveTransCore;
 		};
+		6FAA21F85A170E59A8599ABD /* LiveTransCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = LiveTransCore;
+		};
+		B9A2D031FA09C1C1D778DD26 /* AudioCommon */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = B23E0E6E3353FCE80F67AA0A /* XCRemoteSwiftPackageReference "speech-swift" */;
+			productName = AudioCommon;
+		};
 		D0255BE1B5EF109301137C22 /* Qwen3ASR */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = B23E0E6E3353FCE80F67AA0A /* XCRemoteSwiftPackageReference "speech-swift" */;
+			productName = Qwen3ASR;
+		};
+		DDEE124A7AF7EDABEE5C805B /* Qwen3ASR */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = B23E0E6E3353FCE80F67AA0A /* XCRemoteSwiftPackageReference "speech-swift" */;
 			productName = Qwen3ASR;

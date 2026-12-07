@@ -1,27 +1,18 @@
 import LiveTransCore
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 import Translation
 
 struct SettingsView: View {
     @Bindable var settings: Settings
     @Environment(\.dismiss) private var dismiss
-    @State private var models: [ModelInfo] = []
-    @State private var message: String?
-    @State private var working = false
-    @State private var languagesStatus: LanguageAvailability.Status?
-    @State private var downloading: TranslationSession.Configuration?
 
     var body: some View {
         NavigationStack {
             Form {
-                Section(tr("语言", "Languages")) {
-                    Picker(tr("说话的语言", "Speech"), selection: $settings.sourceLanguage) {
-                        ForEach(Settings.sourceLanguages, id: \.value) { Text($0.name).tag($0.value) }
-                    }
-                    Picker(tr("翻译成", "Translate into"), selection: $settings.targetLanguage) {
-                        ForEach(Settings.targetLanguages, id: \.value) { Text($0.name).tag($0.value) }
-                    }
-                }
+                LanguageSection(settings: settings)
                 Section {
                     Picker(tr("麦克风处理", "Microphone Processing"), selection: $settings.microphone) {
                         ForEach(MicrophoneProcessing.allCases) { Text($0.name).tag($0) }
@@ -32,12 +23,8 @@ struct SettingsView: View {
                     Text(tr("下次点“开始听”时生效。语音增强最适合靠近手机说话，可能压低远处的人声和扬声器播放的声音。",
                             "Applies the next time listening starts. Voice enhancement suits speaking close to the phone, and may turn down distant voices and sound from speakers."))
                 }
-                Section(tr("字幕", "Subtitles")) {
-                    Toggle(tr("翻译字幕", "Translate Subtitles"), isOn: $settings.translate)
-                    Toggle(tr("边说边翻译", "Translate While Speaking"), isOn: $settings.translateWhileSpeaking)
-                    Toggle(tr("显示原文", "Show Original Text"), isOn: $settings.showSource)
-                }
-                translationSection
+                SubtitleOptionsSection(settings: settings)
+                TranslationSection(settings: settings)
                 Section {
                     Toggle(tr("使用 hf-mirror.com 下载模型", "Download the model through hf-mirror.com"), isOn: $settings.useChinaMirror)
                 } header: {
@@ -56,6 +43,45 @@ struct SettingsView: View {
             }
         }
     }
+}
+
+struct LanguageSection: View {
+    @Bindable var settings: Settings
+
+    var body: some View {
+        Section(tr("语言", "Languages")) {
+            Picker(tr("说话的语言", "Speech"), selection: $settings.sourceLanguage) {
+                ForEach(Settings.sourceLanguages, id: \.value) { Text($0.name).tag($0.value) }
+            }
+            Picker(tr("翻译成", "Translate into"), selection: $settings.targetLanguage) {
+                ForEach(Settings.targetLanguages, id: \.value) { Text($0.name).tag($0.value) }
+            }
+        }
+    }
+}
+
+struct SubtitleOptionsSection: View {
+    @Bindable var settings: Settings
+
+    var body: some View {
+        Section(tr("字幕", "Subtitles")) {
+            Toggle(tr("翻译字幕", "Translate Subtitles"), isOn: $settings.translate)
+            Toggle(tr("边说边翻译", "Translate While Speaking"), isOn: $settings.translateWhileSpeaking)
+            Toggle(tr("显示原文", "Show Original Text"), isOn: $settings.showSource)
+        }
+    }
+}
+
+/// The translation service, its key and model, and the on-device languages.
+struct TranslationSection: View {
+    @Bindable var settings: Settings
+    @State private var models: [ModelInfo] = []
+    @State private var message: String?
+    @State private var working = false
+    @State private var languagesStatus: LanguageAvailability.Status?
+    @State private var downloading: TranslationSession.Configuration?
+
+    var body: some View { translationSection }
 
     private var translationSection: some View {
         Section {
@@ -75,8 +101,13 @@ struct SettingsView: View {
             Text(tr("翻译服务", "Translation Service"))
         } footer: {
             if settings.provider == .onDevice {
+                #if os(iOS)
                 Text(tr("用 iPhone 自带的翻译，不联网，不收费。逐句翻译，不参考前文，质量不如大模型。“说话的语言”设为自动时，这里下载英文的语言包（翻译成英文时下载中文的）。",
                         "Uses the iPhone's own translation: offline and free. It translates each sentence alone without earlier context, so it is less fluent than a large model. With the speech language set to Automatic, English is downloaded here (Chinese when translating into English)."))
+                #else
+                Text(tr("用 Mac 自带的翻译，不联网，不收费。逐句翻译，不参考前文，质量不如大模型。“说话的语言”设为自动时，这里下载英文的语言包（翻译成英文时下载中文的）。",
+                        "Uses the Mac's own translation: offline and free. It translates each sentence alone without earlier context, so it is less fluent than a large model. With the speech language set to Automatic, English is downloaded here (Chinese when translating into English)."))
+                #endif
             } else {
                 Text(tr("字幕要快，建议关闭思考，或选最低档。点“获取模型”后，这里只显示所选模型支持的档位。",
                         "Subtitles need speed, so turn thinking off or choose the lowest level. After Get Models, only the levels the selected model supports are shown."))
@@ -95,6 +126,12 @@ struct SettingsView: View {
         .task(id: "\(settings.provider.rawValue) \(settings.sourceLanguage) \(settings.targetLanguage)") {
             await checkLanguages()
         }
+        #if os(macOS)
+        // Back from System Settings, where the languages were downloaded.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { await checkLanguages() }
+        }
+        #endif
     }
 
     @ViewBuilder private var onDeviceRows: some View {
@@ -108,17 +145,34 @@ struct SettingsView: View {
                 }
             }
             HStack {
+                #if os(macOS)
+                // The system's download sheet does not appear from the Settings window, which left
+                // the request waiting for good. The Mac keeps its languages in System Settings.
+                Button(tr("下载语言包…", "Download Languages…")) {
+                    NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Localization-Settings.extension")!)
+                }
+                .buttonStyle(.borderless)
+                .disabled(languagesStatus != .supported)
+                #else
                 Button(tr("下载语言包", "Download Languages")) {
                     downloading = .init(source: pair.0, target: pair.1)
                 }
                 .buttonStyle(.borderless)
                 .disabled(languagesStatus != .supported || downloading != nil)
+                #endif
                 Spacer()
                 Button(tr("测试", "Test")) { Task { await test() } }
                     .buttonStyle(.borderless)
                     .disabled(working || languagesStatus != .installed)
             }
         }
+        #if os(macOS)
+        if languagesStatus == .supported, let pair = OnDeviceLanguages.pairToDownload(source: settings.sourceLanguage, target: settings.targetLanguage) {
+            Text(tr("在打开的“语言与地区”里，点底部的“翻译语言…”，下载\(OnDeviceLanguages.languageName(pair.0))和\(OnDeviceLanguages.languageName(pair.1))。下载完回到这里，状态会自动更新。",
+                    "In Language & Region, click Translation Languages… at the bottom and download \(OnDeviceLanguages.languageName(pair.0)) and \(OnDeviceLanguages.languageName(pair.1)). The status here updates when you come back."))
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+        #endif
         if let message { Text(message).font(.footnote).foregroundStyle(.secondary) }
     }
 

@@ -14,9 +14,9 @@ enum Provider: String, CaseIterable, Identifiable {
         }
     }
 
-    /// On-device translation needs iOS 26, which can start it outside a view.
+    /// On-device translation needs iOS 26 or macOS 26, which can start it outside a view.
     static var available: [Provider] {
-        if #available(iOS 26, *) { return allCases }
+        if #available(iOS 26, macOS 26, *) { return allCases }
         return [.claude, .openai]
     }
 }
@@ -39,7 +39,15 @@ final class Settings {
     var showSource: Bool { didSet { defaults.set(showSource, forKey: "showSource") } }
     var microphone: MicrophoneProcessing { didSet { defaults.set(microphone.rawValue, forKey: "microphone") } }
     var useChinaMirror: Bool { didSet { defaults.set(useChinaMirror, forKey: "useChinaMirror") } }
-    var modelReady: Bool { didSet { defaults.set(modelReady, forKey: "modelReady") } }
+    var speechEngine: SpeechModel.Engine { didSet { defaults.set(speechEngine.rawValue, forKey: "speechEngine") } }
+    var speechSize: SpeechModel.Size { didSet { defaults.set(speechSize.rawValue, forKey: "speechSize") } }
+    /// The models downloaded in full. "modelReady" is where the iPhone kept this before there was a choice.
+    private var readyModels: Set<String> {
+        didSet {
+            defaults.set(Array(readyModels).sorted(), forKey: "readyModels")
+            defaults.set(readyModels.contains(SpeechModel.phone.key), forKey: "modelReady")
+        }
+    }
     var claudeKey: String { didSet { KeyStore.save(claudeKey, account: "claude") } }
     var openAIKey: String { didSet { KeyStore.save(openAIKey, account: "openai") } }
 
@@ -60,10 +68,37 @@ final class Settings {
         showSource = flag("showSource", true)
         microphone = MicrophoneProcessing(rawValue: text("microphone", "")) ?? .standard
         useChinaMirror = flag("useChinaMirror", Locale.current.region?.identifier == "CN")
-        modelReady = flag("modelReady", false)
+        #if os(macOS)
+        speechEngine = SpeechModel.Engine(rawValue: text("speechEngine", "")) ?? .gpu
+        speechSize = SpeechModel.Size(rawValue: text("speechSize", "")) ?? .large
+        #else
+        speechEngine = .neuralEngine
+        speechSize = .small
+        #endif
+        readyModels = Set(defaults.stringArray(forKey: "readyModels") ?? [])
+            .union(flag("modelReady", false) ? [SpeechModel.phone.key] : [])
         claudeKey = KeyStore.load(account: "claude")
         openAIKey = KeyStore.load(account: "openai")
     }
+
+    /// The model to listen with: the size chosen if the engine has it, otherwise another it has. A Mac
+    /// without the Neural Engine models listens on the GPU.
+    var speechModel: SpeechModel {
+        let sizes = SpeechModel.sizes(for: speechEngine)
+        guard !sizes.isEmpty else { return SpeechModel(engine: .gpu, size: speechSize) }
+        return SpeechModel(engine: speechEngine, size: sizes.contains(speechSize) ? speechSize : sizes[0])
+    }
+
+    /// Whether the chosen model is all downloaded, so starting needs no confirmation.
+    var modelReady: Bool {
+        get { readyModels.contains(speechModel.key) }
+        set {
+            if newValue { readyModels.insert(speechModel.key) } else { readyModels.remove(speechModel.key) }
+        }
+    }
+
+    /// Starting has to ask first: the chosen model is missing and large.
+    var needsDownloadConfirmation: Bool { !modelReady && speechModel.downloadIsLarge }
 
     static let defaultTarget = Locale.preferredLanguages.first?.hasPrefix("zh") == true ? "Simplified Chinese" : "English"
 
@@ -84,7 +119,7 @@ final class Settings {
         case .openai:
             return try OpenAICompatibleService(key: openAIKey, model: openAIModel, baseURL: openAIBaseURL, thinking: openAIThinking)
         case .onDevice:
-            guard #available(iOS 26, *) else { throw TranslationError.notConfigured }
+            guard #available(iOS 26, macOS 26, *) else { throw TranslationError.notConfigured }
             return OnDeviceTranslation(source: sourceLanguage, target: targetLanguage)
         }
     }
@@ -103,14 +138,46 @@ final class Settings {
 enum KeyStore {
     private static let service = "io.github.xpchu.livetrans.api-keys"
 
-    private static func query(_ account: String) -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: service,
-         kSecAttrAccount as String: account]
+    /// For trying out a development build without the Keychain: every access to it from a new
+    /// build asks for the Mac password. Set LIVETRANS_NO_KEYCHAIN=1 or pass -noKeychain; keys are
+    /// then empty and not saved. Release builds always use the Keychain.
+    static let disabled: Bool = {
+        #if DEBUG
+        ProcessInfo.processInfo.environment["LIVETRANS_NO_KEYCHAIN"] == "1"
+            || ProcessInfo.processInfo.arguments.contains("-noKeychain")
+        #else
+        false
+        #endif
+    }()
+
+    private static func query(_ account: String, dataProtection: Bool = true) -> [String: Any] {
+        var query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                    kSecAttrService as String: service,
+                                    kSecAttrAccount as String: account]
+        #if os(macOS)
+        // The iPhone's kind of keychain, which belongs to the app rather than asking the person
+        // whenever a new build reads it. The older file keychain is only for builds signed
+        // without the entitlement this needs.
+        if dataProtection { query[kSecUseDataProtectionKeychain as String] = true }
+        #endif
+        return query
     }
 
+    /// Whether the app's signature lets it use the data protection keychain.
+    private static let canUseDataProtection: Bool = {
+        #if os(macOS)
+        var probe = query("probe")
+        probe[kSecReturnData as String] = true
+        var result: AnyObject?
+        return SecItemCopyMatching(probe as CFDictionary, &result) != errSecMissingEntitlement
+        #else
+        true
+        #endif
+    }()
+
     static func load(account: String) -> String {
-        var query = query(account)
+        guard !disabled else { return "" }
+        var query = query(account, dataProtection: canUseDataProtection)
         query[kSecReturnData as String] = true
         var result: AnyObject?
         guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data else {
@@ -121,9 +188,11 @@ enum KeyStore {
 
     /// Empty text removes the key. Not synced, and not readable until the phone is first unlocked.
     static func save(_ key: String, account: String) {
-        SecItemDelete(query(account) as CFDictionary)
+        guard !disabled else { return }
+        let query = query(account, dataProtection: canUseDataProtection)
+        SecItemDelete(query as CFDictionary)
         guard !key.isEmpty else { return }
-        var item = query(account)
+        var item = query
         item[kSecValueData as String] = Data(key.utf8)
         item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         SecItemAdd(item as CFDictionary, nil)
