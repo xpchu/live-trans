@@ -1,0 +1,25 @@
+# Tests and builds every app on each push and pull request. The Windows installer and an Android
+# APK signed with the debug key (for testing only) appear under "Artifacts" on each run's page.
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch or pull request replaces a run still going.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apple:
+    uses: ./.github/workflows/apple.yml
+  desktop-windows:
+    uses: ./.github/workflows/windows.yml
+  android:
+    uses: ./.github/workflows/android.yml

@@ -1,0 +1,114 @@
+# The Rust desktop app in desktop/ on Windows: tests, a check that recognition works end to end with
+# the bundled llama-server, and the installer and portable zip. Called by ci.yml and release.yml.
+name: Windows
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: "Version of a release (1.2.3). Empty: the version in tauri.conf.json."
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  desktop-windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      LLAMA: b12143
+      LIVETRANS_KEY_STORE: memory  # tests never touch Credential Manager
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop
+      # Only llama-server and the libraries it loads, not the other llama.cpp tools. Needed before
+      # anything builds: tauri.windows.conf.json bundles it.
+      - name: Get llama-server (Vulkan)
+        run: |
+          curl.exe -L --fail -o "$env:RUNNER_TEMP\llama.zip" "https://github.com/ggml-org/llama.cpp/releases/download/$env:LLAMA/llama-$env:LLAMA-bin-win-vulkan-x64.zip"
+          Expand-Archive "$env:RUNNER_TEMP\llama.zip" -DestinationPath "$env:RUNNER_TEMP\llama"
+          $server = Get-ChildItem "$env:RUNNER_TEMP\llama" -Recurse -Filter llama-server.exe | Select-Object -First 1
+          New-Item -ItemType Directory -Force build\llama-desktop | Out-Null
+          Copy-Item $server.FullName build\llama-desktop\
+          # Each llama.cpp tool keeps its code in a <tool>-impl.dll; only the server's is needed.
+          Get-ChildItem "$($server.DirectoryName)\*.dll" | Where-Object { $_.Name -notlike '*-impl.dll' -or $_.Name -eq 'llama-server-impl.dll' } | Copy-Item -Destination build\llama-desktop\
+          Get-ChildItem build\llama-desktop | Format-Table Name, Length
+
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+        working-directory: desktop
+      - run: cargo test --workspace
+        working-directory: desktop
+
+      # Real recognition of synthesized speech with the 0.6B model, on the processor: the runner
+      # has no graphics card. Exit codes are the check.
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/models
+          key: qwen3-asr-0.6b-q8_0
+      - name: Recognize a WAV file end to end
+        timeout-minutes: 25
+        run: |
+          Add-Type -AssemblyName System.Speech
+          $wav = "$env:RUNNER_TEMP\speech.wav"
+          $voice = New-Object System.Speech.Synthesis.SpeechSynthesizer
+          $voice.SetOutputToWaveFile($wav)
+          $voice.Speak("Good morning, everyone. Today we are testing live subtitles on Windows.")
+          $voice.Dispose()
+          $models = "$env:RUNNER_TEMP\models"
+          New-Item -ItemType Directory -Force $models | Out-Null
+          $hf = "https://huggingface.co/ggml-org/Qwen3-ASR-0.6B-GGUF/resolve/main"
+          if (-not (Test-Path "$models\mmproj.gguf")) {
+            curl.exe -L --fail -o "$models\asr.gguf" "$hf/Qwen3-ASR-0.6B-Q8_0.gguf"
+            curl.exe -L --fail -o "$models\mmproj.gguf" "$hf/mmproj-Qwen3-ASR-0.6B-Q8_0.gguf"
+          }
+          cargo run --release --example transcribe_file -- "$PWD\..\build\llama-desktop\llama-server.exe" "$models\asr.gguf" "$models\mmproj.gguf" $wav
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          cargo run --release --example transcribe_file -- "$PWD\..\build\llama-desktop\llama-server.exe" "$models\asr.gguf" "$models\mmproj.gguf" $wav English
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+        working-directory: desktop
+
+      - name: Build the installer
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          $config = @()
+          if ($env:VERSION) {
+            # The release's version, without changing tauri.conf.json.
+            @{ version = $env:VERSION } | ConvertTo-Json | Set-Content -Encoding utf8NoBOM "$env:RUNNER_TEMP\version.json"
+            $config = @('--config', "$env:RUNNER_TEMP\version.json")
+          }
+          npx --yes @tauri-apps/cli@2 build @config
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+        working-directory: desktop/app
+
+      - name: Collect what was built
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          $name = if ($env:VERSION) { "LiveTrans-$env:VERSION-windows-x64" } else { "LiveTrans-windows-x64" }
+          New-Item -ItemType Directory -Force dist\desktop\LiveTrans\llama | Out-Null
+          $setup = Get-ChildItem desktop\target\release\bundle\nsis\*-setup.exe
+          if ($setup.Count -ne 1) { "Expected one installer, found: $($setup.Name)"; exit 1 }
+          Copy-Item $setup.FullName "dist\desktop\$name-setup.exe"
+          Copy-Item desktop\target\release\livetrans.exe dist\desktop\LiveTrans\LiveTrans.exe
+          Copy-Item build\llama-desktop\* dist\desktop\LiveTrans\llama\
+          Compress-Archive dist\desktop\LiveTrans\* "dist\desktop\$name-portable.zip"
+          Get-ChildItem dist\desktop -File | Format-Table Name, Length
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            dist/desktop/*-setup.exe
+            dist/desktop/*-portable.zip
+          if-no-files-found: error

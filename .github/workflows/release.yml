@@ -1,0 +1,75 @@
+# On a version tag (v1.2.3): builds and tests every app with that version, then makes a draft
+# GitHub Release with the Mac disk image, the Windows installer and portable zip, and the Android
+# APK. Nothing is published: check the draft and publish it on GitHub.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - id: version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="${TAG#v}"
+          echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' \
+            || { echo "::error::$TAG is not v<major>.<minor>.<patch>[-<pre-release>]"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  apple:
+    needs: version
+    uses: ./.github/workflows/apple.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+  desktop-windows:
+    needs: version
+    uses: ./.github/workflows/windows.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+  android:
+    needs: version
+    uses: ./.github/workflows/android.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+      snapdragon: true
+    secrets: inherit
+
+  draft:
+    needs: [version, apple, desktop-windows, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Make the draft release
+        run: |
+          ls -l dist
+          sed "s/{{VERSION}}/$VERSION/g" .github/release-notes.md > "$RUNNER_TEMP/notes.md"
+          prerelease=""
+          case "$VERSION" in *-*) prerelease=--prerelease ;; esac
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "A release for $TAG exists already: replacing its files."
+          else
+            gh release create "$TAG" --draft $prerelease --verify-tag --title "LiveTrans $VERSION" \
+              --notes-file "$RUNNER_TEMP/notes.md" --generate-notes
+          fi
+          gh release upload "$TAG" --clobber dist/*
+          gh release view "$TAG"

@@ -29,7 +29,7 @@ Audio never leaves the device. Only the recognized text is sent, and only to the
 Download the app for your system from the [Releases](../../releases) page. None of them include a speech model or an API key: the model is downloaded the first time you start listening, and a key is entered in Settings.
 
 - **Mac:** Open the disk image and drag LiveTrans to Applications. The app has no paid Apple signature, so the first launch is blocked: open System Settings > Privacy & Security and click "Open Anyway". LiveTrans asks for the microphone, and for Screen & System Audio Recording when it listens to other apps.
-- **Windows:** Run `LiveTrans_x.y.z_x64-setup.exe`. It is not signed either, so when SmartScreen warns you, choose "More info" > "Run anyway". A portable zip is also provided.
+- **Windows:** Run `LiveTrans-x.y.z-windows-x64-setup.exe`. It is not signed either, so when SmartScreen warns you, choose "More info" > "Run anyway". A portable zip is also provided.
 - **Android:** Open the APK on the phone and allow installing from that source. LiveTrans asks for the microphone, for notifications (while it listens in the background), for displaying over other apps (floating subtitles) and, to hear other apps, for recording the screen; only the sound is used.
 - **iPhone:** There is no download; build it with a Mac as described under [Building](#building).
 

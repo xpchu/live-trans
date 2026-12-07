@@ -1,0 +1,155 @@
+# The Android app (android/): the Rust engine's tests, and the arm64 APK. Called by ci.yml (signed
+# with the debug key, for testing only) and by release.yml (with a version, signed with the release
+# key from the repository's secrets; see android/README.md).
+name: Android
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: "Version of a release (1.2.3). Empty: test and build only."
+        type: string
+        default: ""
+      snapdragon:
+        description: "Build llama.cpp in Qualcomm's toolchain image (NPU + OpenCL + Vulkan + CPU)."
+        type: boolean
+        default: false
+    secrets:
+      ANDROID_KEYSTORE_BASE64:
+        required: false
+      ANDROID_KEYSTORE_PASSWORD:
+        required: false
+      ANDROID_KEY_ALIAS:
+        required: false
+      ANDROID_KEY_PASSWORD:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      NDK: "30.0.16248370"
+      # ccache for llama.cpp and ltasr, through CMake.
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
+    steps:
+      - uses: actions/checkout@v4
+
+      # A release is only ever signed with its own key; check before spending time on the build.
+      - name: Check for the release key
+        if: inputs.version != ''
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE" ] || [ -z "$STORE_PASSWORD" ] || [ -z "$ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::The Android release key is missing: set the secrets ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD (see android/README.md). A release is never signed with the debug key."
+            exit 1
+          fi
+
+      - name: Free disk space for the toolchain image
+        if: inputs.snapdragon
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift
+          df -h /
+      - name: Pull Qualcomm's toolchain image
+        if: inputs.snapdragon
+        run: |
+          image="$(sed -n 's/^image="\(.*\)"$/\1/p' android/build-native.sh)"
+          time docker pull --platform linux/amd64 "$image"
+          df -h /
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: android/rust
+          cache-directories: android/app/build/native/work/cargo
+      - uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: android-${{ inputs.snapdragon && 'snapdragon' || 'plain' }}
+          max-size: 1G
+      # llama.cpp and the Vulkan headers, fetched by build-native.sh.
+      - uses: actions/cache@v4
+        with:
+          path: android/native/third_party
+          key: android-third-party-${{ hashFiles('android/build-native.sh') }}
+
+      - name: Android NDK and platform
+        run: |
+          sudo apt-get install -y --no-install-recommends ninja-build >/dev/null
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK" "platforms;android-36.1" >/dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK" >> "$GITHUB_ENV"
+
+      # The engine over desktop/core, on this computer (the tests with a real model skip themselves).
+      - run: cargo clippy --all-targets -- -D warnings
+        working-directory: android/rust
+      - run: cargo test
+        working-directory: android/rust
+
+      - name: Build the APK
+        working-directory: android
+        env:
+          VERSION: ${{ inputs.version }}
+          SNAPDRAGON: ${{ inputs.snapdragon }}
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -- assembleRelease
+          if [ "$SNAPDRAGON" = true ]; then set -- "$@" -Psnapdragon; fi
+          if [ -n "$VERSION" ]; then
+            # 1.2.3 (or 1.2.3-beta) is versionCode 10203: it grows with every release.
+            numbers="${VERSION%%-*}"
+            major="${numbers%%.*}"; rest="${numbers#*.}"; minor="${rest%%.*}"; patch="${rest#*.}"
+            code=$((major * 10000 + minor * 100 + patch))
+            [ "$code" -gt 0 ] || { echo "::error::Can't make a versionCode from $VERSION"; exit 1; }
+            set -- "$@" -PversionName="$VERSION" -PversionCode="$code"
+            # The release key, as a file only for this step.
+            export ANDROID_KEYSTORE="$RUNNER_TEMP/release.keystore"
+            printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$ANDROID_KEYSTORE"
+          fi
+          echo "./gradlew $*"
+          ./gradlew --no-daemon "$@"
+          rm -f "$RUNNER_TEMP/release.keystore"
+          ls -l app/build/outputs/apk/release/ app/build/native/jniLibs/*/
+
+      - name: Check and name the APK
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          apksigner="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
+          "$apksigner" verify --print-certs "$apk" | grep -v '^Signer #1 public key'
+          aapt="$(dirname "$apksigner")/aapt2"
+          "$aapt" dump badging "$apk" | head -1
+          mkdir -p dist
+          if [ -n "$VERSION" ]; then
+            if "$apksigner" verify --print-certs "$apk" | grep -q 'CN=Android Debug'; then
+              echo "::error::The release APK is signed with the debug key"; exit 1
+            fi
+            cp "$apk" "dist/LiveTrans-$VERSION-android-arm64.apk"
+          else
+            cp "$apk" dist/LiveTrans-android-arm64-debugkey.apk
+          fi
+          ls -l dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: dist/*.apk
+          if-no-files-found: error

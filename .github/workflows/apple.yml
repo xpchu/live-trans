@@ -1,0 +1,92 @@
+# The Mac and iPhone apps (ios/). Called by ci.yml (tests and unsigned builds) and by release.yml
+# (with a version: the Mac app signed ad hoc, in a disk image).
+name: Apple
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: "Version of a release (1.2.3). Empty: test and build only."
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  apple:
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      XCODEBUILD: >-
+        xcodebuild -project ios/LiveTrans.xcodeproj
+        -clonedSourcePackagesDirPath build/spm -derivedDataPath build/dd
+        -skipPackagePluginValidation -skipMacroValidation
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode
+        run: |
+          xcodebuild -version
+          # MLX's Metal shaders need the Metal toolchain, a separate download since Xcode 26.
+          xcodebuild -downloadComponent MetalToolchain || true
+      - uses: actions/cache@v4
+        with:
+          path: |
+            build/spm
+            ios/LiveTransCore/.build
+          # Checkouts of the Swift packages (build/spm) and LiveTransCore's test build.
+          key: spm-${{ runner.os }}-${{ hashFiles('ios/LiveTrans.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'ios/LiveTransCore/Package.swift') }}
+          restore-keys: spm-${{ runner.os }}-
+
+      - run: swift test
+        working-directory: ios/LiveTransCore
+
+      # Unsigned, so these only prove that the apps build. Xcode signs them to run on a device.
+      - name: Build the Mac app
+        if: inputs.version == ''
+        run: $XCODEBUILD -scheme LiveTransMac -destination generic/platform=macOS ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build
+      - name: Build the iPhone app
+        if: inputs.version == ''
+        run: $XCODEBUILD -scheme LiveTrans -destination generic/platform=iOS CODE_SIGNING_ALLOWED=NO build
+
+      # Signed ad hoc: CI has no Apple team or provisioning profile, so the entitlements leave out
+      # keychain-access-groups, and KeyStore (Settings.swift) falls back to the file keychain.
+      # Only these command line settings differ from a developer's build in Xcode.
+      - name: Build the Mac app for release
+        if: inputs.version != ''
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          entitlements="$RUNNER_TEMP/LiveTransMac.entitlements"
+          cp ios/LiveTransMac/LiveTransMac.entitlements "$entitlements"
+          plutil -remove keychain-access-groups "$entitlements"
+          plutil -p "$entitlements"
+          $XCODEBUILD -scheme LiveTransMac -configuration Release -destination generic/platform=macOS \
+            ARCHS=arm64 MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
+            CODE_SIGN_ENTITLEMENTS="$entitlements" build
+      - name: Check and package it
+        if: inputs.version != ''
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          app=build/dd/Build/Products/Release/LiveTrans.app
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign -dv "$app" 2>&1 | grep -E 'Signature=adhoc|flags='
+          codesign -d --entitlements - "$app"
+          if codesign -d --entitlements - "$app" 2>&1 | grep -q keychain-access-groups; then
+            echo "::error::The app still has keychain-access-groups"; exit 1
+          fi
+          lipo -archs "$app/Contents/MacOS/LiveTrans"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist"
+          mkdir -p dist/image
+          ditto "$app" dist/image/LiveTrans.app
+          ln -s /Applications dist/image/Applications
+          hdiutil create -volname LiveTrans -srcfolder dist/image -fs HFS+ -format UDZO -ov "dist/LiveTrans-$VERSION-mac-arm64.dmg"
+          ls -l dist
+      - uses: actions/upload-artifact@v4
+        if: inputs.version != ''
+        with:
+          name: mac
+          path: dist/LiveTrans-${{ inputs.version }}-mac-arm64.dmg
+          if-no-files-found: error
