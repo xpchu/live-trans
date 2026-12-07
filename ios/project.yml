@@ -1,0 +1,76 @@
+# Generates LiveTrans.xcodeproj: run `xcodegen` in this folder.
+name: LiveTrans
+options:
+  bundleIdPrefix: io.github.xpchu
+  deploymentTarget:
+    iOS: "18.0"
+packages:
+  Qwen3Speech:
+    url: https://github.com/soniqo/speech-swift
+    exactVersion: 0.0.29
+  LiveTransCore:
+    path: LiveTransCore
+targets:
+  LiveTrans:
+    type: application
+    platform: iOS
+    sources:
+      - LiveTrans
+      - path: Models/NeuralDecoder
+        type: folder
+        buildPhase: resources
+    info:
+      path: LiveTrans/Info.plist
+      properties:
+        CFBundleDisplayName: LiveTrans
+        UILaunchScreen:
+          UIImageName: LaunchIcon
+          UIColorName: LaunchBackground
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSMicrophoneUsageDescription: 识别麦克风里的语音，生成字幕。Recognizes speech from the microphone to make subtitles.
+        UIBackgroundModes:
+          - audio
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.xpchu.livetrans
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: "1"
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_VERSION: "5.0"
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: "8A9K2EQVHC"
+        ENABLE_PREVIEWS: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    dependencies:
+      - package: Qwen3Speech
+        product: Qwen3ASR
+      - package: Qwen3Speech
+        product: SpeechVAD
+      - package: Qwen3Speech
+        product: AudioCommon
+      - package: LiveTransCore
+        product: LiveTransCore
+  LiveTransUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - LiveTransUITests
+    dependencies:
+      - target: LiveTrans
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.xpchu.livetrans.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.0"
+        CODE_SIGN_STYLE: Automatic
+schemes:
+  LiveTrans:
+    build:
+      targets:
+        LiveTrans: all
+    test:
+      targets:
+        - LiveTransUITests

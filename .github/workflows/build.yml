@@ -66,6 +66,16 @@ jobs:
           path: dist/LiveTrans-Setup.exe
           if-no-files-found: error
 
+  iphone:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift test
+        working-directory: ios/LiveTransCore
+      # Unsigned, so this only proves that it builds. Xcode signs it to install on a phone.
+      - run: xcodebuild -project ios/LiveTrans.xcodeproj -scheme LiveTrans -destination generic/platform=iOS -skipPackagePluginValidation -skipMacroValidation CODE_SIGNING_ALLOWED=NO build
+
   mac:
     runs-on: macos-latest
     timeout-minutes: 30

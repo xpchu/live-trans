@@ -14,6 +14,7 @@ from AppKit import (
     NSColor,
     NSGradient,
     NSGraphicsContext,
+    NSImage,
     NSMakeRect,
     NSShadow,
 )
@@ -144,6 +145,39 @@ def make_ico():
     (HERE / "icon.ico").write_bytes(data + b"".join(png for _, png in images))
 
 
+def make_ios_icon():
+    """iOS rounds the corners itself and wants no transparency, so the artwork fills the square."""
+    size = 1024
+    bleed = round(size * 1024 / 824)  # scales the icon grid's 824-point shape up to the whole square
+    with tempfile.TemporaryDirectory() as directory:
+        artwork = Path(directory) / "artwork.png"
+        draw_png(bleed, artwork)
+        art = NSImage.alloc().initWithContentsOfFile_(str(artwork))
+        rep = NSBitmapImageRep.alloc().initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bytesPerRow_bitsPerPixel_(
+            None, size, size, 8, 3, False, False, NSCalibratedRGBColorSpace, 0, 32
+        )
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.setCurrentContext_(NSGraphicsContext.graphicsContextWithBitmapImageRep_(rep))
+        color(BOTTOM_COLOR).set()
+        NSBezierPath.fillRect_(((0, 0), (size, size)))
+        offset = (size - bleed) / 2
+        art.drawInRect_(((offset, offset), (bleed, bleed)))
+        NSGraphicsContext.restoreGraphicsState()
+    folder = HERE.parent / "ios/LiveTrans/Assets.xcassets/AppIcon.appiconset"
+    folder.mkdir(parents=True, exist_ok=True)
+    rep.representationUsingType_properties_(NSBitmapImageFileTypePNG, {}).writeToFile_atomically_(str(folder / "icon.png"), True)
+
+
+def make_launch_icon():
+    """The icon on the iPhone's launch screen, drawn at 150 points with its transparent margin."""
+    folder = HERE.parent / "ios/LiveTrans/Assets.xcassets/LaunchIcon.imageset"
+    folder.mkdir(parents=True, exist_ok=True)
+    draw_png(300, folder / "launch@2x.png")
+    draw_png(450, folder / "launch@3x.png")
+
+
 if __name__ == "__main__":
+    make_ios_icon()
+    make_launch_icon()
     make_icns()
     make_ico()

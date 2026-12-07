@@ -4,3 +4,9 @@ __pycache__/
 build/
 dist/
 .venv/
+.build/
+.swiftpm/
+xcuserdata/
+
+# Converted Core ML models, bundled into the iOS app at build time (ios/tools/convert_decoder.py)
+ios/Models/

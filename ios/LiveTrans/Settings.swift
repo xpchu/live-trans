@@ -1,0 +1,145 @@
+import Foundation
+import LiveTransCore
+import Observation
+import Security
+
+enum Provider: String, CaseIterable, Identifiable {
+    case claude, openai, onDevice
+    var id: String { rawValue }
+    var name: String {
+        switch self {
+        case .claude: return "Claude"
+        case .openai: return tr("OpenAI 兼容接口", "OpenAI-compatible")
+        case .onDevice: return tr("本机翻译（离线）", "On-Device (Offline)")
+        }
+    }
+
+    /// On-device translation needs iOS 26, which can start it outside a view.
+    static var available: [Provider] {
+        if #available(iOS 26, *) { return allCases }
+        return [.claude, .openai]
+    }
+}
+
+/// Choices are saved as they are made. API keys go to the Keychain, never to these defaults.
+@Observable
+final class Settings {
+    private let defaults = UserDefaults.standard
+
+    var provider: Provider { didSet { defaults.set(provider.rawValue, forKey: "provider") } }
+    var claudeModel: String { didSet { defaults.set(claudeModel, forKey: "claudeModel") } }
+    var openAIModel: String { didSet { defaults.set(openAIModel, forKey: "openAIModel") } }
+    var openAIBaseURL: String { didSet { defaults.set(openAIBaseURL, forKey: "openAIBaseURL") } }
+    var claudeThinking: String { didSet { defaults.set(claudeThinking, forKey: "claudeThinking") } }
+    var openAIThinking: String { didSet { defaults.set(openAIThinking, forKey: "openAIThinking") } }
+    var sourceLanguage: String { didSet { defaults.set(sourceLanguage, forKey: "sourceLanguage") } }
+    var targetLanguage: String { didSet { defaults.set(targetLanguage, forKey: "targetLanguage") } }
+    var translate: Bool { didSet { defaults.set(translate, forKey: "translate") } }
+    var translateWhileSpeaking: Bool { didSet { defaults.set(translateWhileSpeaking, forKey: "translateWhileSpeaking") } }
+    var showSource: Bool { didSet { defaults.set(showSource, forKey: "showSource") } }
+    var microphone: MicrophoneProcessing { didSet { defaults.set(microphone.rawValue, forKey: "microphone") } }
+    var useChinaMirror: Bool { didSet { defaults.set(useChinaMirror, forKey: "useChinaMirror") } }
+    var modelReady: Bool { didSet { defaults.set(modelReady, forKey: "modelReady") } }
+    var claudeKey: String { didSet { KeyStore.save(claudeKey, account: "claude") } }
+    var openAIKey: String { didSet { KeyStore.save(openAIKey, account: "openai") } }
+
+    init() {
+        let defaults = UserDefaults.standard
+        func text(_ key: String, _ fallback: String) -> String { defaults.string(forKey: key) ?? fallback }
+        func flag(_ key: String, _ fallback: Bool) -> Bool { defaults.object(forKey: key) as? Bool ?? fallback }
+        provider = Provider(rawValue: text("provider", "")).flatMap { Provider.available.contains($0) ? $0 : nil } ?? .claude
+        claudeModel = text("claudeModel", "")
+        openAIModel = text("openAIModel", "")
+        openAIBaseURL = text("openAIBaseURL", "")
+        claudeThinking = text("claudeThinking", thinkingOffChoice)
+        openAIThinking = text("openAIThinking", thinkingOffChoice)
+        sourceLanguage = text("sourceLanguage", "")
+        targetLanguage = text("targetLanguage", Settings.defaultTarget)
+        translate = flag("translate", true)
+        translateWhileSpeaking = flag("translateWhileSpeaking", true)
+        showSource = flag("showSource", true)
+        microphone = MicrophoneProcessing(rawValue: text("microphone", "")) ?? .standard
+        useChinaMirror = flag("useChinaMirror", Locale.current.region?.identifier == "CN")
+        modelReady = flag("modelReady", false)
+        claudeKey = KeyStore.load(account: "claude")
+        openAIKey = KeyStore.load(account: "openai")
+    }
+
+    static let defaultTarget = Locale.preferredLanguages.first?.hasPrefix("zh") == true ? "Simplified Chinese" : "English"
+
+    /// Names the recognizer's language hint understands; empty means it works it out.
+    static let sourceLanguages: [(name: String, value: String)] = [
+        (tr("自动", "Automatic"), ""), ("English", "English"), ("中文", "Chinese"), ("日本語", "Japanese"),
+        ("한국어", "Korean"), ("Français", "French"), ("Deutsch", "German"), ("Español", "Spanish"),
+    ]
+    static let targetLanguages: [(name: String, value: String)] = [
+        ("简体中文", "Simplified Chinese"), ("繁體中文", "Traditional Chinese"), ("English", "English"),
+        ("日本語", "Japanese"), ("한국어", "Korean"), ("Français", "French"), ("Deutsch", "German"), ("Español", "Spanish"),
+    ]
+
+    func translationService() throws -> TranslationService {
+        switch provider {
+        case .claude:
+            return ClaudeService(key: claudeKey, model: claudeModel, thinking: claudeThinking)
+        case .openai:
+            return try OpenAICompatibleService(key: openAIKey, model: openAIModel, baseURL: openAIBaseURL, thinking: openAIThinking)
+        case .onDevice:
+            guard #available(iOS 26, *) else { throw TranslationError.notConfigured }
+            return OnDeviceTranslation(source: sourceLanguage, target: targetLanguage)
+        }
+    }
+
+    var currentThinking: String {
+        get { provider == .claude ? claudeThinking : openAIThinking }
+        set { if provider == .claude { claudeThinking = newValue } else { openAIThinking = newValue } }
+    }
+
+    var currentModel: String {
+        get { provider == .claude ? claudeModel : openAIModel }
+        set { if provider == .claude { claudeModel = newValue } else { openAIModel = newValue } }
+    }
+}
+
+enum KeyStore {
+    private static let service = "io.github.xpchu.livetrans.api-keys"
+
+    private static func query(_ account: String) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: service,
+         kSecAttrAccount as String: account]
+    }
+
+    static func load(account: String) -> String {
+        var query = query(account)
+        query[kSecReturnData as String] = true
+        var result: AnyObject?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data else {
+            return ""
+        }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    /// Empty text removes the key. Not synced, and not readable until the phone is first unlocked.
+    static func save(_ key: String, account: String) {
+        SecItemDelete(query(account) as CFDictionary)
+        guard !key.isEmpty else { return }
+        var item = query(account)
+        item[kSecValueData as String] = Data(key.utf8)
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        SecItemAdd(item as CFDictionary, nil)
+    }
+}
+
+func describe(_ error: TranslationError) -> String {
+    switch error {
+    case .notConfigured: return tr("还没有填写 API Key 或模型，请在设置里填写。", "Enter an API key and model in Settings.")
+    case .badKey: return tr("API Key 无效，请在设置里检查。", "The API key was not accepted. Check it in Settings.")
+    case .modelNotFound(let model): return tr("找不到模型：\(model)", "Model not found: \(model)")
+    case .refused: return tr("翻译被模型拒绝", "The model declined to translate this.")
+    case .service(let message): return tr("翻译失败：\(message)", "Translation failed: \(message)")
+    case .rejected(let message): return tr("请求无效：\(message)", "Request rejected: \(message)")
+    case .missingLanguages(let pair):
+        return tr("本机翻译还没有 \(pair) 的语言包，请在“设置 > 翻译服务”里下载。",
+                  "On-device translation has no \(pair) languages yet. Download them in Settings > Translation Service.")
+    }
+}

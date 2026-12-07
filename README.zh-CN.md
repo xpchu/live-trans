@@ -30,6 +30,19 @@ packaging\build_windows.bat        # Windows：生成 dist\LiveTrans\，装了 I
 
 Windows 的构建脚本会下载 llama.cpp 的 Vulkan 版一起打包。图标由 `packaging/make_icon.py` 生成。
 
+## iPhone
+
+`ios/` 里是一个独立的 Swift 版 iPhone App。它听麦克风，用 Core ML 在神经网络引擎上运行 Qwen3-ASR 0.6B，在手机本地识别，并在 App 内显示翻译字幕。字幕像 AI 客户端一样按会话保存在手机上，每个会话有自己的翻译上下文。换话题时可以边听边开新会话，也可以打开旧会话接着听。悬浮字幕通过画中画浮在其他 App 上面，开着悬浮字幕时切到后台也会继续听。翻译可以用 Claude、OpenAI 兼容接口，或 iPhone 自带的离线翻译（iOS 26 起）。需要 iOS 18 或更高版本。其他 App 的声音只能外放后由麦克风听到。
+
+iPhone 版没有安装包，需要用 Mac 编译：
+
+1. 从 App Store 安装 Xcode，并打开一次。
+2. 打开 `ios/LiveTrans.xcodeproj`。
+3. 在 Signing & Capabilities 里选择你的 Apple ID 作为 Team。免费 Apple ID 就可以，但 7 天后 App 会打不开，需要重新安装。如果 Xcode 提示包标识已被占用，改一个即可。
+4. 连接 iPhone，在“设置 > 隐私与安全性”里打开开发者模式，然后点 Run。第一次还要在“设置 > 通用 > VPN 与设备管理”里信任你的开发者描述文件。
+
+首次使用会下载约 1 GB。可以通过 hf-mirror.com 访问 Hugging Face，在中国大陆默认开启这个设置。Xcode 项目由 `project.yml` 通过 [XcodeGen](https://github.com/yonaskolb/XcodeGen) 生成。不需要手机的测试可以在 `ios/LiveTransCore` 里运行 `swift test`。
+
 ## 从源码运行
 
 ### Mac
