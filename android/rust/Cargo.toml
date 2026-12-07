@@ -1,0 +1,35 @@
+[package]
+name = "livetrans-android"
+description = "The Android app's engine: desktop/core and desktop/vad behind JNI, with Qwen3-ASR in llama.cpp in this process."
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+# Its own workspace: desktop/ is a separate one, used here read-only through path dependencies.
+[workspace]
+
+[lib]
+name = "livetrans"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+livetrans-core = { path = "../../desktop/core" }
+livetrans-vad = { path = "../../desktop/vad" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4", "serde"] }
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"] }
+async-trait = "0.1"
+jni = "0.21"
+libloading = "0.8"
+
+[target.'cfg(target_os = "android")'.dependencies]
+# The core reaches the network through reqwest with native-tls, which is OpenSSL on Android.
+openssl = { version = "0.10", features = ["vendored"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
