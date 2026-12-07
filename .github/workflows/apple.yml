@@ -1,5 +1,5 @@
 # The Mac and iPhone apps (ios/). Called by ci.yml (tests and unsigned builds) and by release.yml
-# (with a version: the Mac app signed ad hoc, in a disk image).
+# (with a version: the Mac app signed ad hoc, in a disk image, and the iPhone app unsigned, as an .ipa).
 name: Apple
 
 on:
@@ -94,4 +94,36 @@ jobs:
         with:
           name: mac
           path: dist/LiveTrans-${{ inputs.version }}-mac-arm64.dmg
+          if-no-files-found: error
+
+      # Unsigned: installing on an iPhone needs a signature, which sideloading tools such as
+      # AltStore or Sideloadly add with the person's own Apple ID. The app asks for no
+      # entitlements, so a free Apple ID can sign it.
+      - name: Build the iPhone app for release
+        if: inputs.version != ''
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          $XCODEBUILD -scheme LiveTrans -configuration Release -destination generic/platform=iOS \
+            MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+      - name: Check and package it
+        if: inputs.version != ''
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          app=build/dd/Build/Products/Release-iphoneos/LiveTrans.app
+          shown="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist")"
+          [ "$shown" = "$VERSION" ] || { echo "::error::The iPhone app says version $shown"; exit 1; }
+          [ "$(lipo -archs "$app/LiveTrans")" = arm64 ] || { echo "::error::Not arm64"; exit 1; }
+          # An .ipa is a zip of Payload/<name>.app.
+          mkdir -p dist/ipa/Payload
+          ditto "$app" dist/ipa/Payload/LiveTrans.app
+          (cd dist/ipa && ditto -c -k --keepParent Payload "../LiveTrans-$VERSION-ios-unsigned.ipa")
+          ls -l dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.version != ''
+        with:
+          name: ios
+          path: dist/LiveTrans-${{ inputs.version }}-ios-unsigned.ipa
           if-no-files-found: error

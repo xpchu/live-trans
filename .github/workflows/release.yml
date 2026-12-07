@@ -1,6 +1,6 @@
 # On a version tag (v1.2.3): builds and tests every app with that version, then makes a draft
-# GitHub Release with the Mac disk image, the Windows installer and portable zip, and the Android
-# APK. Nothing is published: check the draft and publish it on GitHub.
+# GitHub Release with the Mac disk image, the iPhone .ipa, the Windows installer and portable zip,
+# and the Android APK. Nothing is published: check the draft and publish it on GitHub.
 name: Release
 
 on:
@@ -85,6 +85,7 @@ jobs:
             dist/*.exe
             dist/*.zip
             dist/*.apk
+            dist/*.ipa
       - name: Make the draft release
         run: |
           ls -l dist
