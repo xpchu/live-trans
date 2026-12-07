@@ -12,7 +12,7 @@
     <application
         android:name=".LiveTransApp"
         android:allowBackup="false"
-        android:icon="@drawable/ic_launcher"
+        android:icon="@mipmap/ic_launcher"
         android:label="LiveTrans"
         android:supportsRtl="true"
         android:largeHeap="true"
