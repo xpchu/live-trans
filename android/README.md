@@ -73,7 +73,7 @@ keytool -genkeypair -v -storetype PKCS12 -keystore livetrans-release.p12 -alias 
     -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=LiveTrans"
 base64 -i livetrans-release.p12 | gh secret set ANDROID_KEYSTORE_BASE64
 gh secret set ANDROID_KEYSTORE_PASSWORD   # asks for the password given to keytool
-gh secret set ANDROID_KEY_ALIAS --body livetrans
+gh variable set ANDROID_KEY_ALIAS --body livetrans   # a variable: as a secret it would be masked in logs
 gh secret set ANDROID_KEY_PASSWORD        # the same password (PKCS12 has one for both)
 ```
 

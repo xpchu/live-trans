@@ -19,8 +19,6 @@ on:
         required: false
       ANDROID_KEYSTORE_PASSWORD:
         required: false
-      ANDROID_KEY_ALIAS:
-        required: false
       ANDROID_KEY_PASSWORD:
         required: false
 
@@ -47,11 +45,11 @@ jobs:
         env:
           KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ALIAS: ${{ vars.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           if [ -z "$KEYSTORE" ] || [ -z "$STORE_PASSWORD" ] || [ -z "$ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
-            echo "::error::The Android release key is missing: set the secrets ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD (see android/README.md). A release is never signed with the debug key."
+            echo "::error::The Android release key is missing: set the secrets ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD and ANDROID_KEY_PASSWORD and the variable ANDROID_KEY_ALIAS (see android/README.md). A release is never signed with the debug key."
             exit 1
           fi
 
@@ -112,7 +110,9 @@ jobs:
           SNAPDRAGON: ${{ inputs.snapdragon }}
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          # A variable, not a secret: the alias is no secret, and as one it was masked in every log line
+          # that contains it, the app's own name included.
+          ANDROID_KEY_ALIAS: ${{ vars.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -- assembleRelease
