@@ -144,7 +144,8 @@ struct ContentView: View {
                     moreMenu
                 }
             }
-            .sheet(isPresented: $showingSettings) { SettingsView(settings: model.settings) }
+            // Another model may have been chosen: load it now, if it is here, so that starting is quick.
+            .sheet(isPresented: $showingSettings, onDismiss: { model.preload() }) { SettingsView(settings: model.settings) }
             .sheet(item: $selecting) { SelectionSheet(subtitle: $0) }
             .downloadConfirmation($confirmingDownload, model: model)
         }

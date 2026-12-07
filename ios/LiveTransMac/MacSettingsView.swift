@@ -37,20 +37,13 @@ private struct RecognitionSettings: View {
 
     var body: some View {
         @Bindable var settings = model.settings
-        let neuralSizes = SpeechModel.sizes(for: .neuralEngine)
         Form {
             Section {
                 Picker(tr("运行在", "Runs On"), selection: $settings.speechEngine) {
-                    ForEach(SpeechModel.Engine.allCases) { engine in
-                        Text(engine.name).tag(engine)
-                            .selectionDisabled(SpeechModel.sizes(for: engine).isEmpty)
-                    }
+                    ForEach(SpeechModel.Engine.allCases) { Text($0.name).tag($0) }
                 }
                 Picker(tr("模型", "Model"), selection: $settings.speechSize) {
-                    ForEach(SpeechModel.Size.allCases) { size in
-                        Text(size.name).tag(size)
-                            .selectionDisabled(!SpeechModel.sizes(for: settings.speechEngine).contains(size))
-                    }
+                    ForEach(SpeechModel.Size.allCases) { Text($0.name).tag($0) }
                 }
                 LabeledContent(tr("将使用", "In Use")) {
                     Text("\(settings.speechModel.size.name) · \(settings.speechModel.engine.name)")
@@ -61,13 +54,8 @@ private struct RecognitionSettings: View {
             } header: {
                 Text(tr("语音模型", "Speech Model"))
             } footer: {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(tr("GPU 最快。神经网络引擎耗电约为 GPU 的三分之一，速度约一半。下次点“开始听”时生效。",
-                            "The GPU is fastest. The Neural Engine uses about a third of the energy at about half the speed. Applies the next time listening starts."))
-                    if neuralSizes.count < SpeechModel.Size.allCases.count {
-                        Text(neuralEngineMissing(neuralSizes))
-                    }
-                }
+                Text(tr("GPU 最快。神经网络引擎耗电约为 GPU 的三分之一，速度约一半。每种组合的模型在第一次使用时下载。下次点“开始听”时生效。",
+                        "The GPU is fastest. The Neural Engine uses about a third of the energy at about half the speed. Each model downloads the first time it is used. Applies the next time listening starts."))
             }
             Section {
                 Toggle(tr("使用 hf-mirror.com 下载模型", "Download the model through hf-mirror.com"), isOn: $settings.useChinaMirror)
@@ -82,24 +70,15 @@ private struct RecognitionSettings: View {
     }
 
     private func status(_ settings: Settings) -> String {
-        if settings.speechModel.foundOnMac {
-            return settings.speechModel.engine == .neuralEngine
+        let chosen = settings.speechModel
+        if chosen.foundOnDevice {
+            return chosen.engine == .neuralEngine
                 ? tr("已在这台 Mac 上", "On this Mac")
                 : tr("使用旧版 LiveTrans 下载的模型", "Using the model the earlier LiveTrans downloaded")
         }
-        return settings.modelReady ? tr("已下载", "Downloaded") : tr("未下载，开始听时下载", "Not downloaded; downloads when listening starts")
-    }
-
-    /// The Neural Engine's models cannot be downloaded yet, so say which are missing and where they go.
-    private func neuralEngineMissing(_ found: [SpeechModel.Size]) -> String {
-        let missing = SpeechModel.Size.allCases.filter { !found.contains($0) }
-        let names = missing.map { NeuralEngineModels.folderName(for: $0) }.joined(separator: ", ")
-        let folder = NeuralEngineModels.searchedFolders[0].path
-        return found.isEmpty
-            ? tr("没有找到神经网络引擎用的模型，目前只能用 GPU。这些模型由旧版 LiveTrans 转换生成，暂时无法在这里下载；放到 \(folder) 里（\(names)）即可使用。",
-                 "No Neural Engine models were found, so only the GPU can be used. They are converted by the earlier LiveTrans and cannot be downloaded here yet; put them in \(folder) (\(names)) to use them.")
-            : tr("没有找到神经网络引擎用的 \(names)，暂时无法在这里下载。",
-                 "The Neural Engine's \(names) was not found and cannot be downloaded here yet.")
+        return settings.modelReady
+            ? tr("已下载", "Downloaded")
+            : tr("未下载，开始听时下载（约 \(chosen.downloadSize)）", "Not downloaded; downloads when listening starts (about \(chosen.downloadSize))")
     }
 }
 

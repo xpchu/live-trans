@@ -73,7 +73,7 @@ final class Settings {
         speechSize = SpeechModel.Size(rawValue: text("speechSize", "")) ?? .large
         #else
         speechEngine = .neuralEngine
-        speechSize = .small
+        speechSize = SpeechModel.Size(rawValue: text("speechSize", "")) ?? .small
         #endif
         readyModels = Set(defaults.stringArray(forKey: "readyModels") ?? [])
             .union(flag("modelReady", false) ? [SpeechModel.phone.key] : [])
@@ -81,17 +81,20 @@ final class Settings {
         openAIKey = KeyStore.load(account: "openai")
     }
 
-    /// The model to listen with: the size chosen if the engine has it, otherwise another it has. A Mac
-    /// without the Neural Engine models listens on the GPU.
+    /// The model to listen with: the size chosen if the engine offers it, otherwise the first it does.
     var speechModel: SpeechModel {
         let sizes = SpeechModel.sizes(for: speechEngine)
-        guard !sizes.isEmpty else { return SpeechModel(engine: .gpu, size: speechSize) }
         return SpeechModel(engine: speechEngine, size: sizes.contains(speechSize) ? speechSize : sizes[0])
     }
 
-    /// Whether the chosen model is all downloaded, so starting needs no confirmation.
+    /// Whether the chosen model is all downloaded, so starting needs no confirmation. The Neural
+    /// Engine's models are also looked for on disk: an iPhone updated from a version that bundled
+    /// part of the model is recorded as ready but has to download the new one first.
     var modelReady: Bool {
-        get { readyModels.contains(speechModel.key) }
+        get {
+            let model = speechModel
+            return readyModels.contains(model.key) && (model.engine != .neuralEngine || model.foundOnDevice)
+        }
         set {
             if newValue { readyModels.insert(speechModel.key) } else { readyModels.remove(speechModel.key) }
         }

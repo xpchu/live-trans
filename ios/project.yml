@@ -16,10 +16,8 @@ targets:
     type: application
     platform: iOS
     sources:
+      # The speech models are downloaded on first use (NeuralEngineModels.swift), not bundled.
       - LiveTrans
-      - path: Models/NeuralDecoder
-        type: folder
-        buildPhase: resources
     info:
       path: LiveTrans/Info.plist
       properties:
@@ -63,7 +61,6 @@ targets:
         excludes:
           - Info.plist
           - Assets.xcassets
-      # No Models/NeuralDecoder: the Mac's Neural Engine models are found on disk (ConvertedModels.swift).
       - path: LiveTransMac
         excludes:
           - Info.plist

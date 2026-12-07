@@ -10,22 +10,16 @@ import Foundation
 final class NeuralDecoder {
     static let imEnd: Int32 = 151645
 
-    /// The sizes the conversion was made with. The defaults are the 0.6B bundled with the iPhone app.
+    /// The sizes the conversion was made with, from its config.json (`NeuralEngineModels.Config`).
     struct Shape {
         var hidden = 1024, headDim = 128, maxSeq = 512, prefillSlots = 128
         var ropeTheta: Float = 1_000_000
     }
 
-    /// Where a token's input row comes from: the iPhone uses speech-swift's embedding model,
-    /// `convert_all.py` writes the float16 table itself, which is read without running anything.
-    enum Embeddings {
-        case model(MLModel)
-        case table(Data)
-    }
-
     let shape: Shape
     var maxSeq: Int { shape.maxSeq }
-    private let embeddings: Embeddings
+    /// The float16 table `convert_all.py` writes: a token's input row is read, not computed.
+    private let embeddings: Data
     private let parts: [(decode: MLModel, prefill: MLModel)]
     private var states: [MLState] = []
     private var position = 0
@@ -53,7 +47,7 @@ final class NeuralDecoder {
     }
 
     /// `parts` are the decoder_part*.mlmodelc folders, in order.
-    init(parts partURLs: [URL], embeddings: Embeddings, shape: Shape = Shape()) throws {
+    init(parts partURLs: [URL], embeddings: Data, shape: Shape = Shape()) throws {
         self.shape = shape
         self.embeddings = embeddings
         parts = try partURLs.map { (try Self.loadModel($0, function: "decode"), try Self.loadModel($0, function: "prefill")) }
@@ -63,44 +57,17 @@ final class NeuralDecoder {
         states = parts.map { $0.decode.makeState() }
     }
 
-    /// The 0.6B decoder bundled with the iPhone app: `decoderDirectory` holds decoder_part1/2.mlmodelc,
-    /// `embeddingDirectory` speech-swift's embedding.mlmodelc.
-    convenience init(decoderDirectory: URL, embeddingDirectory: URL) throws {
-        let embedding = try Self.loadModel(embeddingDirectory.appendingPathComponent("embedding.mlmodelc"))
-        try self.init(parts: ["decoder_part1", "decoder_part2"].map { decoderDirectory.appendingPathComponent("\($0).mlmodelc") },
-                      embeddings: .model(embedding))
-    }
-
     /// Starts a new sequence in the same cache: slots past `position` are masked out and overwritten
     /// before they are read, so clearing them, or allocating a fresh state, is unnecessary.
     func reset() {
         position = 0
     }
 
-    func embed(_ token: Int32) throws -> [Float16] {
-        switch embeddings {
-        case .model(let model):
-            let id = try MLMultiArray(shape: [1, 1], dataType: .int32)
-            id[0] = NSNumber(value: token)
-            let out = try model.prediction(from: MLDictionaryFeatureProvider(dictionary: ["token_id": MLFeatureValue(multiArray: id)]))
-            return row(out.featureValue(for: "embedding")!.multiArrayValue!, 0)
-        case .table(let table):
-            let hidden = shape.hidden
-            return table.withUnsafeBytes { raw in
-                Array(raw.bindMemory(to: Float16.self)[Int(token) * hidden ..< (Int(token) + 1) * hidden])
-            }
+    func embed(_ token: Int32) -> [Float16] {
+        let hidden = shape.hidden
+        return embeddings.withUnsafeBytes { raw in
+            Array(raw.bindMemory(to: Float16.self)[Int(token) * hidden ..< (Int(token) + 1) * hidden])
         }
-    }
-
-    /// Row `index` of a [1, N, hidden] array as float16, whatever its type and strides.
-    func row(_ array: MLMultiArray, _ index: Int) -> [Float16] {
-        let stride = array.strides[array.strides.count - 2].intValue, hidden = shape.hidden
-        if array.dataType == .float16 {
-            let p = array.dataPointer.assumingMemoryBound(to: Float16.self)
-            return (0..<hidden).map { p[index * stride + $0] }
-        }
-        let p = array.dataPointer.assumingMemoryBound(to: Float.self)
-        return (0..<hidden).map { Float16(p[index * stride + $0]) }
     }
 
     /// Feeds the whole prompt and returns the logits after its last row.
@@ -118,7 +85,7 @@ final class NeuralDecoder {
     /// Feeds one generated token and returns the next logits.
     func step(_ token: Int32) throws -> MLMultiArray {
         guard position < shape.maxSeq else { throw DecoderError.tooLong }
-        return try run([try embed(token)][...], one)
+        return try run([embed(token)][...], one)
     }
 
     /// The text for the audio rows an encoder made, with the prompt of speech-swift's
@@ -131,7 +98,7 @@ final class NeuralDecoder {
         suffix.append(151704)  // <asr_text>
 
         reset()
-        let rows = try prefix.map(embed) + audio + suffix.map(embed)
+        let rows = prefix.map(embed) + audio + suffix.map(embed)
         var logits = try prompt(rows)
         var next = Self.argmax(logits)
         // As the reference does: never an empty answer.

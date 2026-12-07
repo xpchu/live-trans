@@ -26,12 +26,24 @@ struct SettingsView: View {
                 SubtitleOptionsSection(settings: settings)
                 TranslationSection(settings: settings)
                 Section {
+                    // Only an iPhone with 8 GB of memory has a choice (`SpeechModel.sizes`).
+                    if SpeechModel.sizes(for: .neuralEngine).count > 1 {
+                        Picker(tr("模型", "Model"), selection: $settings.speechSize) {
+                            ForEach(SpeechModel.sizes(for: .neuralEngine)) { Text($0.name).tag($0) }
+                        }
+                    }
                     Toggle(tr("使用 hf-mirror.com 下载模型", "Download the model through hf-mirror.com"), isOn: $settings.useChinaMirror)
                 } header: {
                     Text(tr("语音模型", "Speech Model"))
                 } footer: {
-                    Text(tr("识别在手机上进行，音频不会上传。字幕文字会发送给你选择的翻译服务。",
-                            "Recognition runs on this phone and audio is not uploaded. Subtitle text is sent to the translation service you choose."))
+                    VStack(alignment: .leading, spacing: 6) {
+                        if SpeechModel.sizes(for: .neuralEngine).count > 1 {
+                            Text(tr("0.6B 下载约 1.1 GB。1.7B 识别更准，但每句话慢一些、更耗电，下载约 2.7 GB。每个模型在第一次使用时下载，下次点“开始听”时生效。",
+                                    "0.6B downloads about 1.1 GB. 1.7B is more accurate but slower and uses more energy per sentence, and downloads about 2.7 GB. Each model downloads the first time it is used. Applies the next time listening starts."))
+                        }
+                        Text(tr("识别在手机上进行，音频不会上传。字幕文字会发送给你选择的翻译服务。",
+                                "Recognition runs on this phone and audio is not uploaded. Subtitle text is sent to the translation service you choose."))
+                    }
                 }
             }
             .navigationTitle(tr("设置", "Settings"))

@@ -8,7 +8,7 @@ dist/
 .swiftpm/
 xcuserdata/
 
-# Converted Core ML models, bundled into the iOS app at build time (ios/tools/convert_decoder.py)
+# Local output of ios/tools: the apps download the converted models from Hugging Face instead
 ios/Models/
 
 # The Rust desktop app (desktop/)

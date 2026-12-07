@@ -4,7 +4,7 @@ import Foundation
 import Qwen3ASR
 import SpeechVAD
 
-/// Which Qwen3-ASR to listen with, and on which chip. The iPhone only has `phone`.
+/// Which Qwen3-ASR to listen with, and on which chip. The iPhone only has the Neural Engine.
 struct SpeechModel: Hashable, Sendable {
     enum Engine: String, CaseIterable, Identifiable, Sendable {
         case gpu  // speech-swift's MLX model: fastest on a Mac
@@ -27,7 +27,13 @@ struct SpeechModel: Hashable, Sendable {
         var name: String {
             switch self {
             case .small: return tr("0.6B（更快）", "0.6B (faster)")
-            case .large: return tr("1.7B（更准）", "1.7B (more accurate)")
+            case .large:
+                #if os(iOS)
+                // A phone feels the difference in speed and storage more than a Mac does.
+                return tr("1.7B（更准，但更慢、更大）", "1.7B (more accurate, slower, larger)")
+                #else
+                return tr("1.7B（更准）", "1.7B (more accurate)")
+                #endif
             }
         }
     }
@@ -37,14 +43,14 @@ struct SpeechModel: Hashable, Sendable {
 
     static let phone = SpeechModel(engine: .neuralEngine, size: .small)
 
-    /// The sizes that can be chosen. The iPhone bundles a conversion of the 0.6B decoder only; a Mac
-    /// has the Neural Engine models the earlier, Python LiveTrans converted, if any (`ConvertedModels`).
+    /// The sizes that can be chosen. Every size can be downloaded; an iPhone offers the 1.7B only
+    /// with 8 GB of memory, which its 2.7 GB of models and the app's own working memory need.
     static func sizes(for engine: Engine) -> [Size] {
-        guard engine == .neuralEngine else { return Size.allCases }
-        #if os(macOS)
-        return Size.allCases.filter { NeuralEngineModels.directory(for: $0) != nil }
+        #if os(iOS)
+        // An 8 GB iPhone reports a little under 8 GiB; the 6 GB ones about 5.6 GiB.
+        return ProcessInfo.processInfo.physicalMemory >= 7 << 30 ? Size.allCases : [.small]
         #else
-        return [.small]
+        return Size.allCases
         #endif
     }
 
@@ -57,39 +63,52 @@ struct SpeechModel: Hashable, Sendable {
     }
 
     /// Whether starting needs a large download, worth asking about first. With the recognition
-    /// model already on the Mac only the 2 MB voice detector is missing, and that just downloads.
-    var downloadIsLarge: Bool {
-        #if os(macOS)
-        !foundOnMac
-        #else
-        true
-        #endif
+    /// model already here only the 2 MB voice detector may be missing, and that just downloads.
+    var downloadIsLarge: Bool { !foundOnDevice }
+
+    /// About how much the recognition model weighs.
+    var downloadSize: String {
+        switch engine {
+        case .neuralEngine: return NeuralEngineModels.downloadSize(for: size)
+        case .gpu: return size == .small ? "0.7 GB" : "2.5 GB"
+        }
     }
 
     var downloadMessage: String {
         #if os(iOS)
-        tr("首次使用需要下载约 1 GB，建议连接 Wi-Fi。识别在手机上进行，音频不会上传。",
-           "The first use downloads about 1 GB, so Wi-Fi is recommended. Recognition runs on this phone and audio is not uploaded.")
-        #else
-        if foundOnMac {
-            // Only Silero VAD, about 2 MB, which the earlier version did not use.
-            return tr("识别模型已在这台 Mac 上（旧版 LiveTrans 下载的），只需再下载很小的语音检测模型。识别在这台 Mac 上进行，音频不会上传。",
-                      "The recognition model is already on this Mac, from the earlier LiveTrans; only a small voice detection model is downloaded. Recognition runs on this Mac and audio is not uploaded.")
+        if NeuralEngineModels.earlierPhoneModelExists {
+            // Updated from a version that bundled half of the model: the other half, already on the
+            // phone, does not fit the new one, so the whole model is downloaded once and the old removed.
+            return tr("这一版换用了新的语音模型，需要重新下载一次，约 \(downloadSize)，建议连接 Wi-Fi。下载完成后旧模型会被删除。识别在手机上进行，音频不会上传。",
+                      "This version uses a new speech model, which is downloaded once (about \(downloadSize)), so Wi-Fi is recommended. The old model is removed afterwards. Recognition runs on this phone and audio is not uploaded.")
         }
-        let amount = size == .small ? "0.7 GB" : "2.5 GB"
-        return tr("这个模型需要先下载约 \(amount)。识别在这台 Mac 上进行，音频不会上传。",
-                  "This model downloads about \(amount) first. Recognition runs on this Mac and audio is not uploaded.")
+        return tr("首次使用需要下载约 \(downloadSize)，建议连接 Wi-Fi。识别在手机上进行，音频不会上传。",
+                  "The first use downloads about \(downloadSize), so Wi-Fi is recommended. Recognition runs on this phone and audio is not uploaded.")
+        #else
+        if foundOnDevice {
+            // Only Silero VAD, about 2 MB, which the earlier version did not use.
+            return tr("识别模型已在这台 Mac 上，只需再下载很小的语音检测模型。识别在这台 Mac 上进行，音频不会上传。",
+                      "The recognition model is already on this Mac; only a small voice detection model is downloaded. Recognition runs on this Mac and audio is not uploaded.")
+        }
+        return tr("这个模型需要先下载约 \(downloadSize)。识别在这台 Mac 上进行，音频不会上传。",
+                  "This model downloads about \(downloadSize) first. Recognition runs on this Mac and audio is not uploaded.")
         #endif
     }
 
-    #if os(macOS)
-    /// Whether the recognition model is already on this Mac, so that only Silero VAD may need
-    /// downloading: the Neural Engine models when found, the GPU's when the earlier version's MLX
+    /// Whether the recognition model is already here, so that only Silero VAD may need downloading:
+    /// the Neural Engine models when found, on a Mac the GPU's when the earlier version's MLX
     /// download can be reused.
-    var foundOnMac: Bool {
-        engine == .neuralEngine ? NeuralEngineModels.directory(for: size) != nil : ReusedMLXModel.directory(for: size) != nil
+    var foundOnDevice: Bool {
+        switch engine {
+        case .neuralEngine: return NeuralEngineModels.directory(for: size) != nil
+        case .gpu:
+            #if os(macOS)
+            return ReusedMLXModel.directory(for: size) != nil
+            #else
+            return false
+            #endif
+        }
     }
-    #endif
 }
 
 /// Turns a clip of 16 kHz speech into text.
@@ -132,11 +151,7 @@ final class Recognizer: @unchecked Sendable {
         let transcriber: Transcriber
         switch model.engine {
         case .neuralEngine:
-            #if os(macOS)
-            transcriber = try await MacNeuralEngineTranscriber.load(model.size, progress: progress)
-            #else
-            transcriber = try await NeuralEngineTranscriber.load(offline: offline, progress: progress)
-            #endif
+            transcriber = try await NeuralEngineTranscriber.load(model.size, offline: offline, progress: progress)
         case .gpu:
             #if os(macOS)
             transcriber = try await GPUTranscriber.load(model, offline: offline, progress: progress)
@@ -161,65 +176,6 @@ final class Recognizer: @unchecked Sendable {
         try autoreleasepool { try transcriber.transcribe(audio, language: language) }
     }
 }
-
-#if os(iOS)
-/// Qwen3-ASR 0.6B on the Neural Engine through Core ML. The mel features, encoder, embedding and
-/// tokenizer come from speech-swift's download; the text decoder is our own conversion
-/// (`NeuralDecoder`), bundled with the app, which generates each token about 3 times faster.
-final class NeuralEngineTranscriber: Transcriber {
-    private let features = WhisperFeatureExtractor()
-    private let encoder: CoreMLASREncoder
-    private let decoder: NeuralDecoder
-    private let tokenizer: Qwen3Tokenizer
-
-    private init(encoder: CoreMLASREncoder, decoder: NeuralDecoder, tokenizer: Qwen3Tokenizer) {
-        self.encoder = encoder
-        self.decoder = decoder
-        self.tokenizer = tokenizer
-    }
-
-    static func load(offline: Bool, progress: @escaping @Sendable (Double?, String) -> Void) async throws -> NeuralEngineTranscriber {
-        let directory = offline
-            ? try HuggingFaceDownloader.getCacheDirectory(for: CoreMLASREncoder.defaultModelId)
-            : try await downloadModel(progress: progress)
-        // The first load compiles the models for the Neural Engine, which can take minutes.
-        progress(nil, offline ? tr("正在加载模型…", "Loading the model…") : tr("正在准备神经网络引擎…", "Preparing the Neural Engine…"))
-        let encoder = try CoreMLASREncoder.load(from: directory, computeUnits: .cpuAndNeuralEngine)
-        guard let bundled = Bundle.main.url(forResource: "NeuralDecoder", withExtension: nil) else {
-            throw CocoaError(.fileNoSuchFile)
-        }
-        let decoder = try NeuralDecoder(decoderDirectory: bundled, embeddingDirectory: directory)
-        let tokenizer = Qwen3Tokenizer()
-        try tokenizer.load(from: directory.appendingPathComponent("vocab.json"))
-        return NeuralEngineTranscriber(encoder: encoder, decoder: decoder, tokenizer: tokenizer)
-    }
-
-    /// Fetches only what is used. Left to itself, the library also downloads 708 MB of MLX weights
-    /// from the repository that holds the tokenizer, so the files go in one folder and it loads
-    /// them from there without going online.
-    private static func downloadModel(progress: @escaping @Sendable (Double?, String) -> Void) async throws -> URL {
-        let message = tr("正在下载语音模型…", "Downloading the speech model…")
-        let model = CoreMLASREncoder.defaultModelId
-        let directory = try HuggingFaceDownloader.getCacheDirectory(for: model)
-        try await HuggingFaceDownloader.downloadFiles(
-            modelId: model, to: directory,
-            files: ["encoder.mlmodelc/**", "embedding.mlmodelc/**", "config.json"]
-        ) { progress($0 * 0.95, message) }
-        try await HuggingFaceDownloader.downloadFiles(
-            modelId: "aufklarer/Qwen3-ASR-0.6B-MLX-4bit", to: directory,
-            files: ["vocab.json", "merges.txt", "tokenizer_config.json"]
-        ) { progress(0.95 + $0 * 0.05, message) }
-        return directory
-    }
-
-    func transcribe(_ audio: [Float], language: String?) throws -> String {
-        let mel = features.processRaw(audio, sampleRate: 16000)
-        let encoded = try encoder.encode(melData: mel.data, melBins: mel.melBins, timeFrames: mel.timeFrames)
-        let rows = (0..<encoded.outputLength).map { decoder.row(encoded.embeddings, $0) }
-        return try decoder.transcribe(audio: rows, language: language, tokenizer: tokenizer)
-    }
-}
-#endif
 
 #if os(macOS)
 /// speech-swift's own MLX Qwen3-ASR on the Mac's GPU, in either size.
