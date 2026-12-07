@@ -28,6 +28,10 @@ from .settings import ASR_MODELS
 DEFAULT_MODEL = ASR_MODELS["llama"]["1.7b"][0]
 ANSWER_MARKER = "<asr_text>"
 MAX_WINDOW_SECONDS = 30  # a longer utterance is transcribed in pieces of this length
+CUT_LOOKBACK_SECONDS = 2  # how far back from the end of a full window to look for a pause
+CUT_FRAME_SECONDS = 0.02
+CUT_QUIET_RATIO = 0.5  # a frame is quiet at this fraction of the window's median level
+CUT_MIN_PAUSE_SECONDS = 0.12  # shorter dips are usually a consonant inside a word
 SERVER_START_TIMEOUT = 1800  # the first start downloads the model
 REQUEST_TIMEOUT = 60
 LANGUAGE_NAMES = {
@@ -59,6 +63,42 @@ def agreed_prefix(a, b):
         while end and prefix[end - 1].isascii() and prefix[end - 1].isalnum():
             end -= 1
     return prefix[:end]
+
+
+def _frame_levels(samples, frame, hop):
+    frames = np.lib.stride_tricks.sliding_window_view(samples, frame)[::hop]
+    return np.sqrt(np.mean(np.square(frames), axis=1))
+
+
+def quiet_cut(audio):
+    """Where to end a full window: the middle of the quietest pause near its end, or its
+    end if there is none. Ties go to the latest pause, which carries over less audio."""
+    frame = int(CUT_FRAME_SECONDS * SAMPLE_RATE)
+    hop = frame // 2
+    search_start = max(0, len(audio) - CUT_LOOKBACK_SECONDS * SAMPLE_RATE)
+    if len(audio) - search_start < frame:
+        return len(audio)
+    median = float(np.median(_frame_levels(audio, frame, hop)))
+    if median <= 1e-8:
+        return len(audio)
+    levels = _frame_levels(audio[search_start:], frame, hop)
+    quiet = levels <= median * CUT_QUIET_RATIO
+    min_frames = int(np.ceil(CUT_MIN_PAUSE_SECONDS * SAMPLE_RATE / hop))
+    best = None  # (mean level, first frame, one past the last frame)
+    start = None
+    for index in range(len(quiet) + 1):
+        if index < len(quiet) and quiet[index]:
+            start = index if start is None else start
+        elif start is not None:
+            if index - start >= min_frames:
+                level = float(np.mean(levels[start:index]))
+                if best is None or level <= best[0]:
+                    best = (level, start, index)
+            start = None
+    if best is None:
+        return len(audio)
+    _, first, last = best
+    return search_start + (first * hop + (last - 1) * hop + frame) // 2
 
 
 def wav_base64(samples):
@@ -157,10 +197,11 @@ class LlamaBackend:
 
 
 class LlamaUtterance:
-    def __init__(self, transcribe, language, chunk_seconds, clock=time.monotonic):
+    def __init__(self, transcribe, language, chunk_seconds, clock=time.monotonic, max_window_seconds=MAX_WINDOW_SECONDS):
         self.transcribe = transcribe
         self.language = language
         self.chunk_samples = int(chunk_seconds * SAMPLE_RATE)
+        self.max_window_samples = int(max_window_seconds * SAMPLE_RATE)
         self.clock = clock
         self.window = []  # blocks of the part of the utterance being transcribed
         self.window_samples = 0
@@ -185,13 +226,23 @@ class LlamaUtterance:
     def feed(self, block):
         self.window.append(block)
         self.window_samples += len(block)
-        if self.window_samples >= self.next_decode_at:
+        if self.window_samples >= self.max_window_samples:
+            self._close_window()
+        elif self.window_samples >= self.next_decode_at:
             self._decode()
-            if self.window_samples >= MAX_WINDOW_SECONDS * SAMPLE_RATE:
-                self.committed = self.text
-                self.window, self.window_samples = [], 0
-                self.window_text = self.stable_window_text = ""
-                self.next_decode_at = self.chunk_samples
+
+    def _close_window(self):
+        """Commit the window up to a pause, and start the next one with what follows it."""
+        audio = np.concatenate(self.window)
+        cut = quiet_cut(audio)
+        self.window, self.window_samples = [audio[:cut]], cut
+        self._decode()
+        self.committed = self.text
+        carried = audio[cut:]
+        self.window = [carried] if len(carried) else []
+        self.window_samples = len(carried)
+        self.window_text = self.stable_window_text = ""
+        self.next_decode_at = self.window_samples + self.chunk_samples
 
     def _decode(self):
         started = self.clock()

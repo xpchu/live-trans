@@ -6,8 +6,10 @@ from livetrans.asr_llama import (
     LlamaUtterance,
     agreed_prefix,
     parse_answer,
+    quiet_cut,
     wav_base64,
 )
+from livetrans.asr import new_text_after
 from livetrans.audio import SAMPLE_RATE
 
 
@@ -90,6 +92,65 @@ def test_long_utterance_is_committed_in_windows():
     assert u.window_samples == 0 and u.committed == "first part"
     u.feed(block(MAX_WINDOW_SECONDS))
     assert u.committed == "first part second part"
+
+
+def speech(seconds, pauses=()):
+    """Loud noise with quieter stretches, given as (start, length, level) in seconds."""
+    audio = np.random.default_rng(0).normal(0, 0.2, int(seconds * SAMPLE_RATE)).astype(np.float32)
+    for start, length, level in pauses:
+        audio[int(start * SAMPLE_RATE):int((start + length) * SAMPLE_RATE)] *= level
+    return audio
+
+
+def test_cut_is_in_the_middle_of_a_pause_near_the_end():
+    cut = quiet_cut(speech(30, [(29, 0.2, 0.0)]))
+    assert abs(cut - 29.1 * SAMPLE_RATE) < 0.02 * SAMPLE_RATE
+
+
+def test_cut_prefers_the_quietest_pause():
+    cut = quiet_cut(speech(30, [(28.5, 0.2, 0.3), (29.3, 0.2, 0.0)]))
+    assert abs(cut - 29.4 * SAMPLE_RATE) < 0.02 * SAMPLE_RATE
+
+
+def test_no_cut_without_a_long_enough_pause_near_the_end():
+    audio = speech(30)
+    assert quiet_cut(audio) == len(audio)
+    consonant = speech(30, [(29, 0.05, 0.0)])
+    assert quiet_cut(consonant) == len(consonant)
+    too_early = speech(30, [(20, 1.0, 0.0)])
+    assert quiet_cut(too_early) == len(too_early)
+    assert quiet_cut(block(30)) == 30 * SAMPLE_RATE
+
+
+def test_window_ends_at_the_pause_and_the_rest_carries_over():
+    recognizer = FakeRecognizer("Good morning everyone", "today we", "today we begin.")
+    u = utterance(recognizer)
+    u.next_decode_at = MAX_WINDOW_SECONDS * SAMPLE_RATE + 1  # no decodes before the window fills
+    audio = speech(MAX_WINDOW_SECONDS, [(29, 0.2, 0.0)])
+    u.feed(audio)
+    cut = recognizer.calls[0]
+    assert abs(cut - 29.1 * SAMPLE_RATE) < 0.02 * SAMPLE_RATE
+    assert u.committed == "Good morning everyone"
+    assert u.window_samples == len(audio) - cut
+    assert u.next_decode_at == u.window_samples + SAMPLE_RATE
+    u.feed(block(1))
+    assert recognizer.calls[1] == len(audio) - cut + SAMPLE_RATE
+    assert u.text == "Good morning everyone today we"
+    assert u.finish() == "Good morning everyone today we begin."
+
+
+def test_words_after_the_cut_are_not_emitted_twice():
+    # "today" was stable before the cut moved it to the next window.
+    emitted = "Good morning everyone today"
+    u = utterance(FakeRecognizer("Good morning everyone", "today we", "today we begin"))
+    u.committed = ""
+    u.next_decode_at = MAX_WINDOW_SECONDS * SAMPLE_RATE + 1
+    u.feed(speech(MAX_WINDOW_SECONDS, [(29, 0.2, 0.0)]))
+    assert new_text_after(emitted, u.stable_text) == ""
+    u.feed(block(1))
+    u.feed(block(1))
+    assert u.stable_text == "Good morning everyone today we"
+    assert new_text_after(emitted, u.stable_text) == " we"
 
 
 def test_slow_recognizer_decodes_less_often():
