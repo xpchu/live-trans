@@ -166,13 +166,17 @@ enum KeyStore {
         return query
     }
 
-    /// Whether the app's signature lets it use the data protection keychain.
+    /// Whether the app's signature lets it use the data protection keychain: it needs a keychain
+    /// access group, which only a build signed with a provisioning profile has. Releases built on
+    /// CI are signed ad hoc and use the file keychain. Asking the keychain itself does not tell:
+    /// a search for a missing item says "not found" even without the entitlement, and only saving
+    /// then fails, with errSecMissingEntitlement.
     private static let canUseDataProtection: Bool = {
         #if os(macOS)
-        var probe = query("probe")
-        probe[kSecReturnData as String] = true
-        var result: AnyObject?
-        return SecItemCopyMatching(probe as CFDictionary, &result) != errSecMissingEntitlement
+        guard let task = SecTaskCreateFromSelf(nil),
+              let groups = SecTaskCopyValueForEntitlement(task, "keychain-access-groups" as CFString, nil) as? [String]
+        else { return false }
+        return !groups.isEmpty
         #else
         true
         #endif
@@ -192,13 +196,25 @@ enum KeyStore {
     /// Empty text removes the key. Not synced, and not readable until the phone is first unlocked.
     static func save(_ key: String, account: String) {
         guard !disabled else { return }
-        let query = query(account, dataProtection: canUseDataProtection)
+        var status = store(key, account: account, dataProtection: canUseDataProtection)
+        #if os(macOS)
+        if status == errSecMissingEntitlement {  // in case the entitlement check was wrong
+            status = store(key, account: account, dataProtection: false)
+        }
+        #endif
+        if status != errSecSuccess {
+            NSLog("LiveTrans could not save the %@ API key in the Keychain: %d", account, status)
+        }
+    }
+
+    private static func store(_ key: String, account: String, dataProtection: Bool) -> OSStatus {
+        let query = query(account, dataProtection: dataProtection)
         SecItemDelete(query as CFDictionary)
-        guard !key.isEmpty else { return }
+        guard !key.isEmpty else { return errSecSuccess }
         var item = query
         item[kSecValueData as String] = Data(key.utf8)
         item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        SecItemAdd(item as CFDictionary, nil)
+        return SecItemAdd(item as CFDictionary, nil)
     }
 }
 
