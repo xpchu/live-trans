@@ -22,7 +22,8 @@ SRC, OUT = (sys.argv[1], sys.argv[2]) if __name__ == "__main__" else (os.environ
 cfg = json.load(open(f"{SRC}/config.json"))["thinker_config"]
 TC, AC = cfg["text_config"], cfg["audio_config"]
 HIDDEN, HEADS, KV, HEAD_DIM = TC["hidden_size"], TC["num_attention_heads"], TC["num_key_value_heads"], TC["head_dim"]
-LAYERS, VOCAB, THETA = TC["num_hidden_layers"], TC["vocab_size"], float(TC["rope_theta"])
+INTER, LAYERS, VOCAB, THETA = TC["intermediate_size"], TC["num_hidden_layers"], TC["vocab_size"], float(TC["rope_theta"])
+Q_DIM, KV_DIM = HEADS * HEAD_DIM, KV * HEAD_DIM
 MAX_SEQ = int(os.environ.get("MAX_SEQ", 512))
 PARTS = int(os.environ.get("PARTS", 2 if HIDDEN <= 1024 else 4))
 ONLY = os.environ.get("ONLY", "")
@@ -58,22 +59,41 @@ def quantize(m):
         mode="linear_symmetric", dtype="int8", granularity="per_channel"))
     return ct.optimize.coreml.linear_quantize_weights(m, c)
 
+def conv1x1(weight):
+    out_c, in_c = weight.shape
+    c = nn.Conv2d(in_c, out_c, 1, bias=False)
+    c.weight = nn.Parameter(weight.view(out_c, in_c, 1, 1))
+    return c
+
+def trace_model(mod, ex):
+    if hasattr(torch.jit, "trace"):
+        return torch.jit.trace(mod, ex)
+    return torch.export.export(mod, ex).run_decompositions({})
+
 # ---------------- decoder ----------------
 class RMSNorm(nn.Module):
     # Divides by the row's largest magnitude first: squares stay within fp16 even when hidden states reach
     # ~1e4 (1.7B), and an all-zero row stays finite. The 1e-6 epsilon becomes negligible after the rescale.
-    def __init__(self, weight): super().__init__(); self.weight = nn.Parameter(weight)
+    def __init__(self, weight, dim=-1):
+        super().__init__()
+        self.dim = dim
+        self.weight = nn.Parameter(weight.view(1, -1, 1, 1) if dim == 1 else weight)
     def forward(self, x):
-        xs = x / x.abs().amax(-1, keepdim=True).clamp(min=1e-4)
-        return xs * torch.rsqrt(xs.pow(2).mean(-1, keepdim=True) + 1e-6) * self.weight
+        xs = x / x.abs().amax(self.dim, keepdim=True).clamp(min=1e-4)
+        return xs * torch.rsqrt(xs.pow(2).mean(self.dim, keepdim=True) + 1e-6) * self.weight
 
 class Layer(nn.Module):
     def __init__(self, i):
         super().__init__(); p = f"model.layers.{i}."
-        self.ln1, self.ln2 = RMSNorm(w(p + "input_layernorm.weight")), RMSNorm(w(p + "post_attention_layernorm.weight"))
-        self.q, self.k, self.v, self.o = (linear(p + f"self_attn.{n}_proj") for n in "qkvo")
+        self.ln1 = RMSNorm(w(p + "input_layernorm.weight"), dim=1)
+        self.ln2 = RMSNorm(w(p + "post_attention_layernorm.weight"), dim=1)
+        # Channels-first 1x1 Conv2d + horizontally fused QKV & GateUp keeps every linear projection
+        # in Apple Neural Engine's native NCHW layout and cuts 7 linear ops/layer down to 4.
+        self.qkv = conv1x1(torch.cat([w(p + f"self_attn.{n}_proj.weight") for n in "qkv"], dim=0))
+        self.o = conv1x1(w(p + "self_attn.o_proj.weight"))
         self.qn, self.kn = RMSNorm(w(p + "self_attn.q_norm.weight")), RMSNorm(w(p + "self_attn.k_norm.weight"))
-        self.gate, self.up, self.down = (linear(p + f"mlp.{n}_proj") for n in ("gate", "up", "down"))
+        self.gate_up = conv1x1(torch.cat([w(p + "mlp.gate_proj.weight"), w(p + "mlp.up_proj.weight")], dim=0))
+        self.down = conv1x1(w(p + "mlp.down_proj.weight"))
 
 def rotate(x, cos, sin):
     a, b = x[..., : HEAD_DIM // 2], x[..., HEAD_DIM // 2 :]
@@ -88,38 +108,47 @@ class Part(nn.Module):
             self.register_buffer(f"v_cache_{j}", torch.zeros(1, KV, MAX_SEQ, HEAD_DIM, dtype=torch.float16))
         self.head = head
         if head:
-            self.norm = RMSNorm(w("model.norm.weight")); self.lm_head = linear("lm_head")
+            self.norm = RMSNorm(w("model.norm.weight"), dim=1)
+            self.lm_head = conv1x1(w("lm_head.weight"))
 
     def forward(self, input_embeds, rope_cos, rope_sin, attention_mask, write_mask):
         # write_mask [1,1,MAX,T]: column t is one-hot at the cache slot for input t (all zero for padding).
+        # Drop-in [1, T, H] I/O is converted once per part to ANE-native [1, H, 1, T] NCHW.
         T = self.T
         keep = 1 - write_mask.sum(-1, keepdim=True)
         mask = attention_mask.repeat(1, 1, HEADS // KV, 1)  # rows for the query heads sharing each KV head
-        x = input_embeds
+        x = input_embeds.transpose(1, 2).unsqueeze(2)  # [1, H, 1, T]
         for j, L in enumerate(self.layers):
             h = L.ln1(x)
-            q = L.qn(L.q(h).view(1, T, HEADS, HEAD_DIM)).transpose(1, 2)
-            k = L.kn(L.k(h).view(1, T, KV, HEAD_DIM)).transpose(1, 2)
-            v = L.v(h).view(1, T, KV, HEAD_DIM).transpose(1, 2)
+            q, k, v = torch.split(L.qkv(h), [Q_DIM, KV_DIM, KV_DIM], dim=1)
+            q = L.qn(q.squeeze(2).transpose(1, 2).reshape(1, T, HEADS, HEAD_DIM)).transpose(1, 2)
+            k = L.kn(k.squeeze(2).transpose(1, 2).reshape(1, T, KV, HEAD_DIM)).transpose(1, 2)
+            v = v.squeeze(2).transpose(1, 2).reshape(1, T, KV, HEAD_DIM).transpose(1, 2)
             q, k = rotate(q, rope_cos, rope_sin), rotate(k, rope_cos, rope_sin)
+            # Single-pass state copy halves Core ML read_state/write_state ops vs separate mul_ + add_.
             kc, vc = getattr(self, f"k_cache_{j}"), getattr(self, f"v_cache_{j}")
-            kc.mul_(keep); kc.add_(write_mask @ k)
-            vc.mul_(keep); vc.add_(write_mask @ v)
+            kc_new = kc * keep + write_mask @ k
+            vc_new = vc * keep + write_mask @ v
+            kc.copy_(kc_new)
+            vc.copy_(vc_new)
             q = q.reshape(1, KV, (HEADS // KV) * T, HEAD_DIM)
-            scores = q @ kc.float().transpose(2, 3) / math.sqrt(HEAD_DIM) + mask
-            a = (scores.softmax(-1) @ vc.float()).reshape(1, HEADS, T, HEAD_DIM).transpose(1, 2).reshape(1, T, HEADS * HEAD_DIM)
-            x = x + L.o(a)
+            scores = q @ kc_new.float().transpose(2, 3) / math.sqrt(HEAD_DIM) + mask
+            a = (scores.softmax(-1) @ vc_new.float()).reshape(1, HEADS, T, HEAD_DIM).transpose(1, 2).reshape(1, T, Q_DIM)
+            x = x + L.o(a.transpose(1, 2).unsqueeze(2))
             h = L.ln2(x)
-            gu = F.silu(L.gate(h)) * L.up(h)
+            g, u = torch.split(L.gate_up(h), [INTER, INTER], dim=1)
+            gu = F.silu(g) * u
             x = x + (L.down(gu * (1 / DOWN_SCALE)) * DOWN_SCALE if DOWN_SCALE != 1 else L.down(gu))
-        return self.lm_head(self.norm(x[:, -1:, :])) if self.head else x
+        if not self.head:
+            return x.squeeze(2).transpose(1, 2)
+        return self.lm_head(self.norm(x[:, :, :, -1:])).squeeze(2).transpose(1, 2)
 
 def convert_part(part, T, name, nlayers):
     part.eval(); part.T = T
     ex = (torch.zeros(1, T, HIDDEN), torch.zeros(1, 1, T, HEAD_DIM), torch.zeros(1, 1, T, HEAD_DIM),
           torch.zeros(1, 1, T, MAX_SEQ), torch.zeros(1, 1, MAX_SEQ, T))
     with torch.no_grad():
-        traced = torch.jit.trace(part, ex)
+        traced = trace_model(part, ex)
     states = [ct.StateType(wrapped_type=ct.TensorType(shape=(1, KV, MAX_SEQ, HEAD_DIM), dtype=np.float16), name=f"{c}_cache_{j}")
               for j in range(nlayers) for c in "kv"]
     m = ct.convert(traced,
@@ -186,7 +215,7 @@ def main():
     if ONLY in ("", "encoder"):
         with torch.no_grad():
             enc = Encoder().eval()
-            traced = torch.jit.trace(enc, (torch.zeros(1, 1, 128, WINDOW_FRAMES), torch.zeros(1, 1, 1, WINDOW_TOKENS)))
+            traced = trace_model(enc, (torch.zeros(1, 1, 128, WINDOW_FRAMES), torch.zeros(1, 1, 1, WINDOW_TOKENS)))
         m = ct.convert(traced,
             inputs=[ct.TensorType("mel", (1, 1, 128, WINDOW_FRAMES), dtype=np.float16),
                     ct.TensorType("token_mask", (1, 1, 1, WINDOW_TOKENS), dtype=np.float16)],
